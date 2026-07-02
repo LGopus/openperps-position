@@ -1,0 +1,62 @@
+{
+  "name": "@opp-oss/passbook",
+  "version": "0.1.0",
+  "description": "Bearer-instrument perp positions (passbooks) and streamed launch liquidity over an OpenPerps deployment.",
+  "license": "Apache-2.0",
+  "author": "itsbenjiidunn",
+  "homepage": "https://github.com/itsbenjiidunn/opp-passbook#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/itsbenjiidunn/opp-passbook.git",
+    "directory": "sdk"
+  },
+  "keywords": [
+    "solana",
+    "perpetuals",
+    "launchpad",
+    "nft",
+    "vesting",
+    "openperps"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@opp-oss/sdk": "^1.8.0"
+  },
+  "peerDependencies": {
+    "@solana/web3.js": "^1.95.0",
+    "@streamflow/stream": ">=7"
+  },
+  "peerDependenciesMeta": {
+    "@streamflow/stream": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@solana/web3.js": "^1.95.0",
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}
