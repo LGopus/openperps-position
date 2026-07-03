@@ -51,6 +51,28 @@ Burn both programs' authorities for a production deployment. The audit's
 first two checks (`positionFrozen`, `openperpsFrozen`) verify exactly this,
 so integrators can see it rather than take anyone's word.
 
+### The handover ceremony (custody by a public figure)
+
+Handing the authority to a widely trusted person (for this stack, the
+natural candidate is Percolator's author) is a legitimate alternative to an
+immediate burn, IF it is done as a consented, verifiable ceremony and never
+as a blind transfer:
+
+1. NEVER send the authority to an unverified address. A transfer is one-way;
+   a guessed or squatted address is worse than keeping the key.
+2. Use the checked path, where the RECEIVING key must co-sign
+   (`SetAuthorityChecked`; recent CLIs default to requiring the new
+   authority's signature). The acceptance signature is the on-chain receipt.
+3. Announce the full script up front, with a deadline: the authority goes to
+   the named person, or it is burned. No branch keeps it with the deployer.
+4. On acceptance, publish the transaction; the audit thereafter reports the
+   custodian's address as `upgradeAuthority`, verifiable by anyone. On a
+   missed deadline, burn as promised.
+
+Custody by a person is still one key (it can be lost, stolen, or pressured);
+the audit keeps reporting it as non-frozen, which is accurate. The end state
+for maximum trustlessness remains the burn, whoever performs it.
+
 ## 3. Launch checklist
 
 1. `buildPositionLaunch` with `reclaimSlot: 0n` for a permanently committed
