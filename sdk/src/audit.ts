@@ -9,7 +9,7 @@
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { dexPoolPda, oracleAuthorityPda, houseLockPda } from "@opp-oss/sdk";
 
-import { launchPda, escrowAta } from "./pda.js";
+import { launchPda, launchStatePda, escrowAta } from "./pda.js";
 
 const BPF_UPGRADEABLE_LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 
@@ -59,6 +59,30 @@ async function programUpgradeAuthority(
     loader: acc.owner.toBase58(),
     upgradeAuthority: hasAuthority ? new PublicKey(pd.data.subarray(13, 45)).toBase58() : null,
   };
+}
+
+/// Decoded launch record (mirror of the on-chain layout, program/src/state.rs).
+export interface LaunchRecord {
+  openperpsProgram: PublicKey;
+  market: PublicKey;
+  mint: PublicKey;
+  escrow: PublicKey;
+  creator: PublicKey;
+  reclaimSlot: bigint;
+  createdSlot: bigint;
+  sweptTotal: bigint;
+}
+
+/// Fetch + decode a market's launch record, or null when none exists.
+export async function fetchLaunch(
+  connection: Connection,
+  positionProgram: PublicKey,
+  market: PublicKey,
+): Promise<LaunchRecord | null> {
+  const [addr] = launchStatePda(positionProgram, market);
+  const acc = await connection.getAccountInfo(addr);
+  if (!acc || !acc.owner.equals(positionProgram)) return null;
+  return parseLaunch(acc.data) as LaunchRecord | null;
 }
 
 /// Mirror of the on-chain `Launch` layout (see program/src/state.rs).
@@ -113,14 +137,15 @@ export async function auditDeployment(input: AuditInput): Promise<TrustReport> {
       : "OpenPerps program is immutable",
   };
 
-  // The launch record.
-  const [launchAddr] = launchPda(positionProgram, market);
+  // The launch record lives at the state PDA; the authority PDA owns the escrow.
+  const [launchAddr] = launchStatePda(positionProgram, market);
+  const [launchAuthority] = launchPda(positionProgram, market);
   const launchAcc = await connection.getAccountInfo(launchAddr);
   let launch: TrustReport["launch"] = null;
   if (launchAcc && launchAcc.owner.equals(positionProgram)) {
     const parsed = parseLaunch(launchAcc.data);
     if (parsed) {
-      const [expectedEscrow] = escrowAta(launchAddr, parsed.mint);
+      const [expectedEscrow] = escrowAta(launchAuthority, parsed.mint);
       let escrowPending = 0n;
       try {
         const bal = await connection.getTokenAccountBalance(parsed.escrow);

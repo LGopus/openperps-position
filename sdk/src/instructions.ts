@@ -4,7 +4,7 @@
 
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 
-import { TOKEN_PROGRAM_ID } from "./pda.js";
+import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "./pda.js";
 
 export enum Tag {
   InitLaunch = 0,
@@ -40,15 +40,17 @@ function writeU128LE(buf: Uint8Array, offset: number, value: bigint): void {
 export function encodeInitLaunch(
   market: Uint8Array,
   reclaimSlot: bigint,
-  launchBump: number,
+  stateBump: number,
+  authorityBump: number,
   escrowBump: number,
 ): Buffer {
-  const d = new Uint8Array(1 + 32 + 8 + 1 + 1);
+  const d = new Uint8Array(1 + 32 + 8 + 1 + 1 + 1);
   d[0] = Tag.InitLaunch;
   d.set(market, 1);
   writeU64LE(d, 33, reclaimSlot);
-  d[41] = launchBump;
-  d[42] = escrowBump;
+  d[41] = stateBump;
+  d[42] = authorityBump;
+  d[43] = escrowBump;
   return Buffer.from(d);
 }
 
@@ -205,32 +207,42 @@ export function encodeClosePosition(args: {
 export function initLaunchIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   mint: PublicKey;
   escrow: PublicKey;
   openperpsProgram: PublicKey;
   market: PublicKey;
   reclaimSlot: bigint;
-  launchBump: number;
+  stateBump: number;
+  authorityBump: number;
   escrowBump: number;
 }): TransactionInstruction {
   return new TransactionInstruction({
     programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: false },
       { pubkey: args.creator, isSigner: true, isWritable: true },
       { pubkey: args.mint, isSigner: false, isWritable: false },
       { pubkey: args.escrow, isSigner: false, isWritable: false },
       { pubkey: args.openperpsProgram, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
     ],
-    data: encodeInitLaunch(args.market.toBytes(), args.reclaimSlot, args.launchBump, args.escrowBump),
+    data: encodeInitLaunch(
+      args.market.toBytes(),
+      args.reclaimSlot,
+      args.stateBump,
+      args.authorityBump,
+      args.escrowBump,
+    ),
   });
 }
 
 export function proxyInitMarketIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   market: PublicKey;
   mint: PublicKey;
@@ -244,6 +256,7 @@ export function proxyInitMarketIx(args: {
     programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: false },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: false },
       { pubkey: args.creator, isSigner: true, isWritable: false },
       { pubkey: args.market, isSigner: false, isWritable: true },
       { pubkey: args.mint, isSigner: false, isWritable: false },
@@ -261,6 +274,7 @@ export function proxyInitMarketIx(args: {
 export function proxyCreateVaultIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   market: PublicKey;
   vault: PublicKey;
@@ -271,7 +285,8 @@ export function proxyCreateVaultIx(args: {
   return new TransactionInstruction({
     programId: args.positionProgram,
     keys: [
-      { pubkey: args.launch, isSigner: false, isWritable: true },
+      { pubkey: args.launch, isSigner: false, isWritable: false },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
       { pubkey: args.market, isSigner: false, isWritable: false },
       { pubkey: args.vault, isSigner: false, isWritable: true },
@@ -287,6 +302,7 @@ export function proxyCreateVaultIx(args: {
 export function proxyCreateHouseVaultIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   market: PublicKey;
   housePortfolio: PublicKey;
@@ -297,7 +313,8 @@ export function proxyCreateHouseVaultIx(args: {
   return new TransactionInstruction({
     programId: args.positionProgram,
     keys: [
-      { pubkey: args.launch, isSigner: false, isWritable: true },
+      { pubkey: args.launch, isSigner: false, isWritable: false },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
       { pubkey: args.market, isSigner: false, isWritable: true },
       { pubkey: args.housePortfolio, isSigner: false, isWritable: true },
@@ -311,6 +328,7 @@ export function proxyCreateHouseVaultIx(args: {
 export function proxySetOracleAuthorityIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   oracleAuthorityPda: PublicKey;
   market: PublicKey;
@@ -322,7 +340,8 @@ export function proxySetOracleAuthorityIx(args: {
   return new TransactionInstruction({
     programId: args.positionProgram,
     keys: [
-      { pubkey: args.launch, isSigner: false, isWritable: true },
+      { pubkey: args.launch, isSigner: false, isWritable: false },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
       { pubkey: args.oracleAuthorityPda, isSigner: false, isWritable: true },
       { pubkey: args.market, isSigner: false, isWritable: false },
@@ -336,6 +355,7 @@ export function proxySetOracleAuthorityIx(args: {
 export function proxyActivateMarketIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   market: PublicKey;
   openperpsProgram: PublicKey;
@@ -346,6 +366,7 @@ export function proxyActivateMarketIx(args: {
     programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: false },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: false },
       { pubkey: args.creator, isSigner: true, isWritable: false },
       { pubkey: args.market, isSigner: false, isWritable: true },
       { pubkey: args.openperpsProgram, isSigner: false, isWritable: false },
@@ -357,6 +378,7 @@ export function proxyActivateMarketIx(args: {
 export function proxySetRiskConfigIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   riskConfigPda: PublicKey;
   market: PublicKey;
@@ -373,7 +395,8 @@ export function proxySetRiskConfigIx(args: {
   return new TransactionInstruction({
     programId: args.positionProgram,
     keys: [
-      { pubkey: args.launch, isSigner: false, isWritable: true },
+      { pubkey: args.launch, isSigner: false, isWritable: false },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
       { pubkey: args.riskConfigPda, isSigner: false, isWritable: true },
       { pubkey: args.market, isSigner: false, isWritable: false },
@@ -387,6 +410,7 @@ export function proxySetRiskConfigIx(args: {
 export function proxySetDexPoolIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   dexPoolPda: PublicKey;
   market: PublicKey;
@@ -401,7 +425,8 @@ export function proxySetDexPoolIx(args: {
   return new TransactionInstruction({
     programId: args.positionProgram,
     keys: [
-      { pubkey: args.launch, isSigner: false, isWritable: true },
+      { pubkey: args.launch, isSigner: false, isWritable: false },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
       { pubkey: args.dexPoolPda, isSigner: false, isWritable: true },
       { pubkey: args.market, isSigner: false, isWritable: false },
@@ -424,6 +449,7 @@ export function proxySetDexPoolIx(args: {
 export function sweepToHouseIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   escrow: PublicKey;
   market: PublicKey;
   housePortfolio: PublicKey;
@@ -434,6 +460,7 @@ export function sweepToHouseIx(args: {
     programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: false },
       { pubkey: args.escrow, isSigner: false, isWritable: true },
       { pubkey: args.market, isSigner: false, isWritable: true },
       { pubkey: args.housePortfolio, isSigner: false, isWritable: true },
@@ -448,6 +475,7 @@ export function sweepToHouseIx(args: {
 export function reclaimHouseIx(args: {
   positionProgram: PublicKey;
   launch: PublicKey;
+  launchAuthority: PublicKey;
   creator: PublicKey;
   market: PublicKey;
   housePortfolio: PublicKey;
@@ -462,6 +490,7 @@ export function reclaimHouseIx(args: {
     programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: false },
+      { pubkey: args.launchAuthority, isSigner: false, isWritable: false },
       { pubkey: args.creator, isSigner: true, isWritable: false },
       { pubkey: args.market, isSigner: false, isWritable: true },
       { pubkey: args.housePortfolio, isSigner: false, isWritable: true },
@@ -515,6 +544,7 @@ export function openPositionIx(args: {
       { pubkey: args.positionToken, isSigner: false, isWritable: true },
       { pubkey: args.vaultToken, isSigner: false, isWritable: true },
       { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+      { pubkey: TOKEN_2022_PROGRAM_ID, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
       { pubkey: args.openperpsProgram, isSigner: false, isWritable: false },
       { pubkey: args.houseCap, isSigner: false, isWritable: false },
@@ -535,6 +565,7 @@ export function closePositionIx(args: {
   nftMint: PublicKey;
   holder: PublicKey;
   holderNftAccount: PublicKey;
+  positionToken: PublicKey;
   vaultToken: PublicKey;
   holderToken: PublicKey;
   openperpsProgram: PublicKey;
@@ -556,13 +587,15 @@ export function closePositionIx(args: {
       { pubkey: args.market, isSigner: false, isWritable: true },
       { pubkey: args.housePortfolio, isSigner: false, isWritable: true },
       { pubkey: args.portfolio, isSigner: false, isWritable: true },
-      { pubkey: args.position, isSigner: false, isWritable: false },
+      { pubkey: args.position, isSigner: false, isWritable: true },
       { pubkey: args.nftMint, isSigner: false, isWritable: true },
-      { pubkey: args.holder, isSigner: true, isWritable: false },
+      { pubkey: args.holder, isSigner: true, isWritable: true },
       { pubkey: args.holderNftAccount, isSigner: false, isWritable: true },
+      { pubkey: args.positionToken, isSigner: false, isWritable: true },
       { pubkey: args.vaultToken, isSigner: false, isWritable: true },
       { pubkey: args.holderToken, isSigner: false, isWritable: true },
       { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+      { pubkey: TOKEN_2022_PROGRAM_ID, isSigner: false, isWritable: false },
       { pubkey: args.openperpsProgram, isSigner: false, isWritable: false },
       { pubkey: args.houseCap, isSigner: false, isWritable: false },
       { pubkey: args.feeConfig, isSigner: false, isWritable: false },

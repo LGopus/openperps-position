@@ -13,7 +13,7 @@ import {
   RISK_TIER_VOLATILE,
 } from "@opp-oss/sdk";
 
-import { launchPda, escrowAta, ATA_PROGRAM_ID, TOKEN_PROGRAM_ID } from "./pda.js";
+import { launchPda, launchStatePda, escrowAta, ATA_PROGRAM_ID, TOKEN_PROGRAM_ID } from "./pda.js";
 import {
   initLaunchIx,
   proxyInitMarketIx,
@@ -91,7 +91,11 @@ export interface PositionLaunchInput {
 }
 
 export interface PositionLaunch {
+  /// The launch STATE record.
   launch: PublicKey;
+  /// The launch AUTHORITY (market authority + escrow owner). Point the lock
+  /// platform's stream recipient at this address.
+  launchAuthority: PublicKey;
   escrow: PublicKey;
   vault: PublicKey;
   housePortfolio: PublicKey;
@@ -106,6 +110,8 @@ export function createAtaIdempotentIx(args: {
   ataAddress: PublicKey;
   owner: PublicKey;
   mint: PublicKey;
+  /// v1 by default; pass TOKEN_2022_PROGRAM_ID for a position-NFT account.
+  tokenProgram?: PublicKey;
 }): TransactionInstruction {
   return {
     programId: ATA_PROGRAM_ID,
@@ -115,15 +121,16 @@ export function createAtaIdempotentIx(args: {
       { pubkey: args.owner, isSigner: false, isWritable: false },
       { pubkey: args.mint, isSigner: false, isWritable: false },
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-      { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+      { pubkey: args.tokenProgram ?? TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
     ],
     data: Buffer.from([1]),
   } as TransactionInstruction;
 }
 
 export function buildPositionLaunch(input: PositionLaunchInput): PositionLaunch {
-  const [launch, launchBump] = launchPda(input.positionProgram, input.market);
-  const [escrow, escrowBump] = escrowAta(launch, input.mint);
+  const [launchAuthority, authorityBump] = launchPda(input.positionProgram, input.market);
+  const [launch, stateBump] = launchStatePda(input.positionProgram, input.market);
+  const [escrow, escrowBump] = escrowAta(launchAuthority, input.mint);
   const [vault, vaultBump] = PublicKey.findProgramAddressSync(
     [VAULT_SEED, input.market.toBuffer()],
     input.openperpsProgram,
@@ -135,6 +142,7 @@ export function buildPositionLaunch(input: PositionLaunchInput): PositionLaunch 
   const common = {
     positionProgram: input.positionProgram,
     launch,
+    launchAuthority,
     creator: input.creator,
     market: input.market,
     openperpsProgram: input.openperpsProgram,
@@ -154,7 +162,7 @@ export function buildPositionLaunch(input: PositionLaunchInput): PositionLaunch 
     createAtaIdempotentIx({
       payer: input.creator,
       ataAddress: escrow,
-      owner: launch,
+      owner: launchAuthority,
       mint: input.mint,
     }),
     // 2) The launch record (binds program, market, mint, escrow, creator,
@@ -164,7 +172,8 @@ export function buildPositionLaunch(input: PositionLaunchInput): PositionLaunch 
       mint: input.mint,
       escrow,
       reclaimSlot: input.reclaimSlot,
-      launchBump,
+      stateBump,
+      authorityBump,
       escrowBump,
     }),
     // 3) The market, owned by the launch PDA. Coin-margin + MANUAL oracle are
@@ -220,7 +229,7 @@ export function buildPositionLaunch(input: PositionLaunchInput): PositionLaunch 
     }),
   ];
 
-  return { launch, escrow, vault, housePortfolio, instructions };
+  return { launch, launchAuthority, escrow, vault, housePortfolio, instructions };
 }
 
 /// Convenience: a fresh 32-byte market group id.

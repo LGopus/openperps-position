@@ -22,9 +22,10 @@ who may sign what.
 
 | Seeds | Owner program | Purpose |
 |---|---|---|
-| `[b"launch", market]` | Position | launch record; OpenPerps market authority |
-| `[b"position", nft_mint]` | Position | position owner (one per position NFT) |
-| `ATA(launch, mint)` | SPL Token | the escrow: stream target and only House funding door |
+| `[b"launch", market]` | System (data-free) | the launch AUTHORITY: OpenPerps market authority + escrow owner. Kept data-free on purpose: the upstream program pays rent out of the authority via System transfers, and System refuses a transfer whose source carries data |
+| `[b"state", market]` | Position | the launch record (immutable bindings + reclaim policy) |
+| `[b"position", nft_mint]` | Position (derivation only, data-free) | position owner (one per position NFT) |
+| `ATA(launch authority, mint)` | SPL Token | the escrow: stream target and only liquidity funding door |
 | `[b"portfolio", position, market]` | OpenPerps | the position's engine portfolio |
 
 The launch PDA signs upstream as the market authority via
@@ -134,6 +135,7 @@ assume it.
 
 | Scenario | Outcome |
 |---|---|
+| A stranger donates dust to the staging token account to wedge the close | the close drains any balance to the holder before closing the account; un-wedgeable |
 | Frontend, keeper, and creator all disappear | positions close via `ClosePosition` from any client; sweeps keep working |
 | Creator tries to drain the House | no path: funding is escrow-only, withdrawal is `ReclaimHouse` (slot-gated) + engine solvency/OI rules |
 | Creator cancels the stream | only possible if the stream was created cancelable; `verifyStream` flags exactly that before anyone trades |
@@ -148,5 +150,6 @@ assume it.
   14 upstream encodings against the pinned `openperps-program` decoder.
 - `npm test` (sdk): TS encoder layouts against the same offsets, PDA
   canonicality.
-- Pending: SBF build + devnet deployment + an end-to-end integration script
-  (launch, stream, sweep, open, burn-to-close), then external review.
+- Devnet end-to-end (16/16): `sdk/scripts/devnet-e2e.ts` against the live
+  reference deployments; see the README status section for the exact claims
+  each check proves.

@@ -2,12 +2,15 @@
 
 # OpenPerps Position
 
-**Bearer-instrument perpetual positions and vesting-backed launch liquidity on Solana.**
+**Bearer-instrument perpetual positions and vesting-backed launch liquidity on Solana.
+One builder and one user are a complete perp market.**
 
 A trust-minimization layer over [OpenPerps](https://github.com/itsbenjiidunn/openperps-oss):
-positions are issued as transferable SPL NFTs redeemable by burning,
-market liquidity vests in from external token-lock platforms through a program escrow,
-and every deployment is verifiable from chain data alone.
+positions are issued as transferable Token-2022 NFTs with their metadata inside
+the mint account, market liquidity vests in from external token-lock platforms
+through a program escrow, redemption returns principal, PnL, and every lamport
+of rent in one instruction, and every deployment is verifiable from chain data
+alone.
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Program: Pinocchio](https://img.shields.io/badge/program-pinocchio-9cf.svg)](./program)
@@ -39,17 +42,31 @@ every privileged keypair with a PDA and fixes the rules those PDAs follow:
   single instruction gated by an immutable slot recorded at initialization
   (`0` disables it permanently).
 - **Positions are bearer instruments.** Each position is owned by a
-  `[b"position", nft_mint]` PDA whose sole access credential is a 1-of-1 SPL
-  NFT. The holder of the NFT controls the position: transfer the NFT and the
-  position transfers with it. Burning it triggers atomic close-out:
-  flatten, settle, and pay principal plus PnL to the holder in one
-  transaction. Redemption requires only the two on-chain programs; no
-  frontend, keeper, or deployer needs to exist.
+  `[b"position", nft_mint]` PDA whose sole access credential is a 1-of-1
+  Token-2022 NFT. The metadata lives INSIDE the mint account (TokenMetadata
+  extension): no URI, no hosting, nothing off-chain. The holder of the NFT
+  controls the position: transfer the NFT and the position transfers with it.
+  Burning it triggers atomic close-out: flatten, settle, pay principal plus
+  PnL to the holder, then close every account the position ever created (the
+  mint included, via its MintCloseAuthority) and sweep the position PDA, so
+  ALL rent returns to the holder. Redemption requires only the two on-chain
+  programs; no frontend, keeper, or deployer needs to exist.
 - **Deployments are self-auditing.** `auditDeployment()` grades any
   deployment from public state: program immutability, launch-record
   integrity, liquidity commitment schedule, and oracle configuration.
   `verifyStream()` validates the vesting stream, including whether the
   sender retained cancellation rights.
+
+## Design stance
+
+The deployer and the user stand on equal ground. A deployment has no admin
+console, no privileged frontend, and no support channel that can do anything a
+user cannot: positions sit in user wallets, liquidity sits behind a PDA on a
+public vesting schedule, and every exit path is a permissionless instruction.
+Trust is structural rather than reputational; the point of `auditDeployment`
+is that nobody, including the deployer, has anything to attest to. A review
+can still improve code quality, but no attestation is what stands between the
+operator and user funds, because no operator power exists to attest about.
 
 ## Motivation
 
@@ -246,6 +263,23 @@ const close = buildClosePosition({
 });
 ```
 
+## The lifeboat CLI
+
+Exits must not depend on anyone's infrastructure, so the SDK ships a CLI that
+speaks only to an RPC endpoint:
+
+```
+POSITION_PROGRAM_ID=... OPENPERPS_PROGRAM_ID=... KEYPAIR=~/id.json \
+  opp-position audit   <market>            # grade the deployment
+  opp-position sweep   <market>            # permissionless liquidity crank
+  opp-position inspect <market> <nftMint>  # read a position from chain
+  opp-position close   <market> <nftMint>  # burn-to-close: payout + all rent
+```
+
+`close` derives everything from the NFT mint: it reads the open leg and the
+mark from chain, flattens, settles, pays out, burns, and reclaims rent, in one
+transaction, with no flags to get wrong.
+
 ## Repository layout
 
 ```
@@ -258,21 +292,36 @@ sdk/       @opp-oss/position (TypeScript)
            launch.ts       buildPositionLaunch + rent helpers
            position.ts     buildOpenPosition / buildClosePosition
            streamflow.ts   verifyStream (optional peer, lazy import)
-           audit.ts        auditDeployment trust report
-docs/      architecture and design notes
+           audit.ts        auditDeployment trust report + fetchLaunch
+           cli.ts          the opp-position lifeboat CLI
+           scripts/        devnet end-to-end integration
+docs/      architecture, design notes, deployment runbook
 ```
 
 ## Status
 
-Version 0.1.0.
+Version 0.2.0.
 
-- **Verified:** host unit tests for the program and the SDK, including
-  byte-for-byte round-trips of every proxied instruction through the pinned
-  upstream decoder, and TS/Rust layout parity. CI runs both suites.
-- **Pending:** SBF build, devnet deployment, an end-to-end integration run
-  (launch, stream, sweep, open, burn-to-redeem), and external review. The
-  upstream engine is formally verified; this wrapper is not yet audited. Do
-  not deploy mainnet value against it at this stage.
+- **Verified on devnet, end to end (16/16 checks).** Reference deployment
+  `EXqq6mhAsUuXiFm3ZWjBharpfL2JEyBvs7EKBjukkMCN` against the OpenPerps devnet
+  program `2TGY1iY2r4MKytwg5vir9CJnJrqgdZrzjF8LjNaiVnZ4`: launch with a PDA
+  authority from genesis, escrow sweep credits ledger and tokens atomically,
+  `ReclaimHouse` refused forever at `reclaim_slot = 0`, a position opened as
+  a Token-2022 NFT with metadata inside the mint, and burn-to-close paid
+  principal minus fees to the atom, closed the mint, both token accounts,
+  and swept the position PDA to zero lamports
+  (`sdk/scripts/devnet-e2e.ts`).
+- **Verified on host:** byte-for-byte round-trips of every proxied
+  instruction through the pinned upstream decoder, tag/seed/id parity tests,
+  TLV whitelist tests, TS/Rust layout parity. CI runs both suites.
+- **Known cost:** the engine portfolio account cannot be closed upstream yet,
+  so its rent is stranded per position; an upstream `ClosePortfolio` is the
+  planned fix.
+- The devnet reference keeps its upgrade authority for iteration, and the
+  audit says so loudly. A production deployment burns both authorities; see
+  [docs/runbook.md](./docs/runbook.md) for why that single step is what makes
+  "the deployer can quit but can never touch or block user funds" literally
+  true.
 
 Built on [Percolator](https://github.com/itsbenjiidunn/openperps-oss/tree/main/crates/engine)
 by [@toly](https://x.com/aeyakovenko), through

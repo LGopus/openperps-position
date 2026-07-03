@@ -18,13 +18,14 @@ import { launchPda, positionPda, escrowAta } from "../src/pda.js";
 
 test("encodeInitLaunch layout", () => {
   const market = new Uint8Array(32).fill(7);
-  const d = encodeInitLaunch(market, 9_999n, 255, 254);
-  assert.equal(d.length, 43);
+  const d = encodeInitLaunch(market, 9_999n, 255, 254, 253);
+  assert.equal(d.length, 44);
   assert.equal(d[0], Tag.InitLaunch);
   assert.deepEqual(Array.from(d.subarray(1, 33)), Array.from(market));
   assert.equal(new DataView(d.buffer, d.byteOffset).getBigUint64(33, true), 9_999n);
   assert.equal(d[41], 255);
   assert.equal(d[42], 254);
+  assert.equal(d[43], 253);
 });
 
 test("encodeOpenPosition layout", () => {

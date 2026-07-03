@@ -4,7 +4,7 @@
 # proxies a fixed, whitelisted set of OpenPerps instructions through them.
 [package]
 name = "openperps-position"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "Apache-2.0"
 
@@ -14,9 +14,14 @@ name = "openperps_position"
 
 [dependencies]
 pinocchio = "0.8"
-# The OpenPerps wrapper program, consumed as a LIBRARY (no entrypoint): shared
-# seed constants + CPI helpers, so instruction layouts can never drift from the
-# deployment we call into. Pinned to a reviewed upstream revision on purpose.
+
+[dev-dependencies]
+# The OpenPerps wrapper program, used at TEST time only: every locally defined
+# tag, seed, and instruction encoding is pinned byte-for-byte against this
+# exact upstream revision by the unit tests, so layouts cannot drift. It stays
+# out of [dependencies] because its cdylib target cannot build as an SBF
+# dependency (no allocator/panic handler under no-entrypoint); the on-chain
+# artifact is fully self-contained.
 openperps-program = { git = "https://github.com/itsbenjiidunn/openperps-oss.git", rev = "1a44fcbf27c6fe6d9eedd6f9da3bfd98cc794951", default-features = false, features = ["no-entrypoint"] }
 
 [features]

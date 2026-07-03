@@ -36,16 +36,19 @@ pub enum PositionInstruction {
     /// platform (e.g. Streamflow) streams the committed allocation.
     ///
     /// Accounts:
-    ///   0. `[writable]`         launch PDA (uninitialized)
-    ///   1. `[signer, writable]` creator (pays rent, recorded)
-    ///   2. `[]`                 token mint (coin-margin collateral)
-    ///   3. `[]`                 escrow: ATA(launch PDA, mint), must exist
-    ///   4. `[]`                 the OpenPerps program (executable)
-    ///   5. `[]`                 system program
+    ///   0. `[writable]`         launch state PDA `[STATE_SEED, market]` (uninitialized)
+    ///   1. `[]`                 launch authority PDA `[LAUNCH_SEED, market]`
+    ///                            (data-free; market authority + escrow owner)
+    ///   2. `[signer, writable]` creator (pays rent, recorded)
+    ///   3. `[]`                 token mint (coin-margin collateral)
+    ///   4. `[]`                 escrow: ATA(launch authority, mint), must exist
+    ///   5. `[]`                 the OpenPerps program (executable)
+    ///   6. `[]`                 system program
     InitLaunch {
         market: [u8; 32],
         reclaim_slot: u64,
-        launch_bump: u8,
+        state_bump: u8,
+        authority_bump: u8,
         escrow_bump: u8,
     },
     /// CPI OpenPerps `InitMarket` with the launch PDA as authority. The
@@ -55,11 +58,12 @@ pub enum PositionInstruction {
     /// deep pool; graduate later via `ProxySetDexPool`).
     ///
     /// Accounts:
-    ///   0. `[]`                 launch PDA
-    ///   1. `[signer]`           creator
-    ///   2. `[writable]`         market account (pre-created, owned by OpenPerps)
-    ///   3. `[]`                 token mint (== launch.mint)
-    ///   4. `[]`                 the OpenPerps program
+    ///   0. `[]`                 launch state PDA
+    ///   1. `[]`                 launch authority PDA (signs via CPI)
+    ///   2. `[signer]`           creator
+    ///   3. `[writable]`         market account (pre-created, owned by OpenPerps)
+    ///   4. `[]`                 token mint (== launch.mint)
+    ///   5. `[]`                 the OpenPerps program
     ProxyInitMarket {
         market_group_id: [u8; 32],
         asset_slot_capacity: u32,
@@ -70,36 +74,39 @@ pub enum PositionInstruction {
     /// the PDA up from the creator first when `fund_lamports > 0`).
     ///
     /// Accounts:
-    ///   0. `[writable]`         launch PDA (receives rent lamports)
-    ///   1. `[signer, writable]` creator (funds the PDA)
-    ///   2. `[]`                 market account
-    ///   3. `[writable]`         vault PDA of OpenPerps `[VAULT_SEED, market]`
-    ///   4. `[]`                 token mint
-    ///   5. `[]`                 system program
-    ///   6. `[]`                 token program
-    ///   7. `[]`                 the OpenPerps program
+    ///   0. `[]`                 launch state PDA
+    ///   1. `[writable]`         launch authority PDA (funded; pays rent in the CPI)
+    ///   2. `[signer, writable]` creator (funds the authority)
+    ///   3. `[]`                 market account
+    ///   4. `[writable]`         vault PDA of OpenPerps `[VAULT_SEED, market]`
+    ///   5. `[]`                 token mint
+    ///   6. `[]`                 system program
+    ///   7. `[]`                 token program
+    ///   8. `[]`                 the OpenPerps program
     ProxyCreateVault { fund_lamports: u64 },
     /// CPI OpenPerps `CreateHouseVault`.
     ///
     /// Accounts:
-    ///   0. `[writable]`         launch PDA
-    ///   1. `[signer, writable]` creator
-    ///   2. `[writable]`         market account
-    ///   3. `[writable]`         house portfolio PDA `[HOUSE_SEED, market]`
-    ///   4. `[]`                 system program
-    ///   5. `[]`                 the OpenPerps program
+    ///   0. `[]`                 launch state PDA
+    ///   1. `[writable]`         launch authority PDA
+    ///   2. `[signer, writable]` creator
+    ///   3. `[writable]`         market account
+    ///   4. `[writable]`         house portfolio PDA `[HOUSE_SEED, market]`
+    ///   5. `[]`                 system program
+    ///   6. `[]`                 the OpenPerps program
     ProxyCreateHouseVault { house_bump: u8, fund_lamports: u64 },
     /// CPI OpenPerps `SetOracleAuthority`: bind the relayer key that keeps the
     /// MANUAL mark alive. This power is visible on-chain and surfaced by the
     /// SDK trust report; graduating to a DEX oracle removes it from pricing.
     ///
     /// Accounts:
-    ///   0. `[writable]`         launch PDA
-    ///   1. `[signer, writable]` creator
-    ///   2. `[writable]`         oracle-authority PDA `[ORACLE_SEED, market]`
-    ///   3. `[]`                 market account
-    ///   4. `[]`                 system program
-    ///   5. `[]`                 the OpenPerps program
+    ///   0. `[]`                 launch state PDA
+    ///   1. `[writable]`         launch authority PDA
+    ///   2. `[signer, writable]` creator
+    ///   3. `[writable]`         oracle-authority PDA `[ORACLE_SEED, market]`
+    ///   4. `[]`                 market account
+    ///   5. `[]`                 system program
+    ///   6. `[]`                 the OpenPerps program
     ProxySetOracleAuthority {
         new_authority: [u8; 32],
         bump: u8,
@@ -108,21 +115,23 @@ pub enum PositionInstruction {
     /// CPI OpenPerps `ActivateMarket` at the launch price.
     ///
     /// Accounts:
-    ///   0. `[]`                 launch PDA
-    ///   1. `[signer]`           creator
-    ///   2. `[writable]`         market account
-    ///   3. `[]`                 the OpenPerps program
+    ///   0. `[]`                 launch state PDA
+    ///   1. `[]`                 launch authority PDA
+    ///   2. `[signer]`           creator
+    ///   3. `[writable]`         market account
+    ///   4. `[]`                 the OpenPerps program
     ProxyActivateMarket { asset_index: u32, price: u64 },
     /// CPI OpenPerps `SetRiskConfig`: the coin-margin safety profile (House OI
     /// cap, per-wallet position cap, stale-mark pause, dynamic spread).
     ///
     /// Accounts:
-    ///   0. `[writable]`         launch PDA
-    ///   1. `[signer, writable]` creator
-    ///   2. `[writable]`         risk-config PDA `[RISK_CFG_SEED, market]`
-    ///   3. `[]`                 market account
-    ///   4. `[]`                 system program
-    ///   5. `[]`                 the OpenPerps program
+    ///   0. `[]`                 launch state PDA
+    ///   1. `[writable]`         launch authority PDA
+    ///   2. `[signer, writable]` creator
+    ///   3. `[writable]`         risk-config PDA `[RISK_CFG_SEED, market]`
+    ///   4. `[]`                 market account
+    ///   5. `[]`                 system program
+    ///   6. `[]`                 the OpenPerps program
     ProxySetRiskConfig {
         oi_multiplier_bps: u64,
         max_base_position_per_wallet: u128,
@@ -138,12 +147,13 @@ pub enum PositionInstruction {
     /// the pinned pool must quote in the 6-decimal USD collateral.
     ///
     /// Accounts:
-    ///   0. `[writable]`         launch PDA
-    ///   1. `[signer, writable]` creator
-    ///   2. `[writable]`         dex-pool PDA `[DEXPOOL_SEED, market]`
-    ///   3. `[]`                 market account
-    ///   4. `[]`                 system program
-    ///   5. `[]`                 the OpenPerps program
+    ///   0. `[]`                 launch state PDA
+    ///   1. `[writable]`         launch authority PDA
+    ///   2. `[signer, writable]` creator
+    ///   3. `[writable]`         dex-pool PDA `[DEXPOOL_SEED, market]`
+    ///   4. `[]`                 market account
+    ///   5. `[]`                 system program
+    ///   6. `[]`                 the OpenPerps program
     ProxySetDexPool {
         base_vault: [u8; 32],
         quote_vault: [u8; 32],
@@ -159,13 +169,14 @@ pub enum PositionInstruction {
     /// any other path into the House of a position market.
     ///
     /// Accounts:
-    ///   0. `[writable]`         launch PDA
-    ///   1. `[writable]`         escrow (== launch.escrow)
-    ///   2. `[writable]`         market account
-    ///   3. `[writable]`         house portfolio PDA
-    ///   4. `[writable]`         vault token account
-    ///   5. `[]`                 token program
-    ///   6. `[]`                 the OpenPerps program
+    ///   0. `[writable]`         launch state PDA
+    ///   1. `[]`                 launch authority PDA
+    ///   2. `[writable]`         escrow (== launch.escrow)
+    ///   3. `[writable]`         market account
+    ///   4. `[writable]`         house portfolio PDA
+    ///   5. `[writable]`         vault token account
+    ///   6. `[]`                 token program
+    ///   7. `[]`                 the OpenPerps program
     SweepToHouse,
     /// Creator exit, honest and slot-gated: CPI OpenPerps
     /// `WithdrawHouseVault` after `reclaim_slot` (recorded immutably at
@@ -174,22 +185,23 @@ pub enum PositionInstruction {
     /// still apply. This is the ONLY value exit the authority has.
     ///
     /// Accounts:
-    ///   0. `[]`                 launch PDA
-    ///   1. `[signer]`           creator
-    ///   2. `[writable]`         market account
-    ///   3. `[writable]`         house portfolio PDA
-    ///   4. `[writable]`         vault token account
-    ///   5. `[writable]`         creator's token account (destination)
-    ///   6. `[]`                 token program
-    ///   7. `[]`                 HLP config PDA `[HLP_SEED, market]`
-    ///   8. `[]`                 house lock PDA `[HOUSE_LOCK_SEED, market]`
-    ///   9. `[]`                 the OpenPerps program
+    ///   0. `[]`                 launch state PDA
+    ///   1. `[]`                 launch authority PDA
+    ///   2. `[signer]`           creator
+    ///   3. `[writable]`         market account
+    ///   4. `[writable]`         house portfolio PDA
+    ///   5. `[writable]`         vault token account
+    ///   6. `[writable]`         creator's token account (destination)
+    ///   7. `[]`                 token program
+    ///   8. `[]`                 HLP config PDA `[HLP_SEED, market]`
+    ///   9. `[]`                 house lock PDA `[HOUSE_LOCK_SEED, market]`
+    ///  10. `[]`                 the OpenPerps program
     ReclaimHouse { amount: u128 },
-    /// Open a position as a bearer position: verify the fresh 1-of-1 NFT
-    /// mint, mint it to the holder, fix the supply, create the PDA-owned
-    /// portfolio, deposit the collateral, place the order. After this
-    /// instruction the NFT is the position; the wallet that holds it holds
-    /// the trade.
+    /// Open a position as a bearer instrument: write the metadata INTO the
+    /// fresh Token-2022 1-of-1 mint (fully on-chain), mint it to the holder,
+    /// fix the supply, create the PDA-owned portfolio, deposit the
+    /// collateral, place the order. After this instruction the NFT is the
+    /// position; the wallet that holds it holds the trade.
     ///
     /// Accounts:
     ///   0. `[]`                 launch PDA
@@ -199,18 +211,21 @@ pub enum PositionInstruction {
     ///                            `[PORTFOLIO_SEED, position PDA, market]`
     ///   4. `[writable]`         position PDA `[POSITION_SEED, nft_mint]`
     ///                            (pre-funded with the portfolio rent)
-    ///   5. `[writable]`         position NFT mint (fresh, authority = position PDA)
+    ///   5. `[writable]`         position NFT mint (fresh Token-2022,
+    ///                            authority + close authority = position PDA,
+    ///                            metadata pointer = itself)
     ///   6. `[signer, writable]` holder
-    ///   7. `[writable]`         holder's NFT token account
+    ///   7. `[writable]`         holder's NFT token account (Token-2022)
     ///   8. `[writable]`         position collateral token account
     ///                            (owned by the position PDA, pre-funded)
     ///   9. `[writable]`         vault token account
-    ///  10. `[]`                 token program
-    ///  11. `[]`                 system program
-    ///  12. `[]`                 the OpenPerps program
-    ///  13. `[]`                 house-cap PDA
-    ///  14. `[]`                 fee-config PDA
-    ///  15. `[]`                 risk-config PDA
+    ///  10. `[]`                 token program (v1, collateral)
+    ///  11. `[]`                 Token-2022 program (the NFT)
+    ///  12. `[]`                 system program
+    ///  13. `[]`                 the OpenPerps program
+    ///  14. `[]`                 house-cap PDA
+    ///  15. `[]`                 fee-config PDA
+    ///  16. `[]`                 risk-config PDA
     OpenPosition {
         side: u8,
         asset_index: u32,
@@ -221,11 +236,14 @@ pub enum PositionInstruction {
         position_bump: u8,
         portfolio_bump: u8,
     },
-    /// Burn-to-close: prove position holdership, flatten the position (engine
+    /// Burn-to-close: prove NFT holdership, flatten the position (engine
     /// enforces the flatten is real: `Withdraw` refuses while any leg is
     /// open), settle PnL, pay principal plus PnL out to the holder, burn the
-    /// position. Works with nothing but this program and the OpenPerps
-    /// deployment: no website, keeper, or creator required.
+    /// NFT, then close EVERY account the position ever created (staging token
+    /// account, the holder's NFT account, the mint itself) and sweep the
+    /// position PDA's lamports, so all rent returns to the holder. Works with
+    /// nothing but this program and the OpenPerps deployment: no website,
+    /// keeper, or creator required.
     ///
     /// `size_q == 0` skips the flatten (already flat, e.g. liquidated);
     /// `withdraw_amount == 0` skips the payout (nothing left).
@@ -235,17 +253,19 @@ pub enum PositionInstruction {
     ///   1. `[writable]`         market account
     ///   2. `[writable]`         house portfolio PDA
     ///   3. `[writable]`         portfolio PDA
-    ///   4. `[]`                 position PDA `[POSITION_SEED, nft_mint]`
-    ///   5. `[writable]`         position NFT mint
-    ///   6. `[signer]`           holder
-    ///   7. `[writable]`         holder's NFT token account (burned from)
-    ///   8. `[writable]`         vault token account
-    ///   9. `[writable]`         holder's collateral token account (payout)
-    ///  10. `[]`                 token program
-    ///  11. `[]`                 the OpenPerps program
-    ///  12. `[]`                 house-cap PDA
-    ///  13. `[]`                 fee-config PDA
-    ///  14. `[]`                 risk-config PDA
+    ///   4. `[writable]`         position PDA `[POSITION_SEED, nft_mint]`
+    ///   5. `[writable]`         position NFT mint (closed here)
+    ///   6. `[signer, writable]` holder (receives payout + all rent)
+    ///   7. `[writable]`         holder's NFT token account (burned + closed)
+    ///   8. `[writable]`         position collateral staging account (closed)
+    ///   9. `[writable]`         vault token account
+    ///  10. `[writable]`         holder's collateral token account (payout)
+    ///  11. `[]`                 token program (v1, collateral)
+    ///  12. `[]`                 Token-2022 program (the NFT)
+    ///  13. `[]`                 the OpenPerps program
+    ///  14. `[]`                 house-cap PDA
+    ///  15. `[]`                 fee-config PDA
+    ///  16. `[]`                 risk-config PDA
     ClosePosition {
         side: u8,
         asset_index: u32,
@@ -299,8 +319,9 @@ impl PositionInstruction {
             tag::INIT_LAUNCH => Ok(Self::InitLaunch {
                 market: read_pubkey(rest, 0)?,
                 reclaim_slot: read_u64(rest, 32)?,
-                launch_bump: read_u8(rest, 40)?,
-                escrow_bump: read_u8(rest, 41)?,
+                state_bump: read_u8(rest, 40)?,
+                authority_bump: read_u8(rest, 41)?,
+                escrow_bump: read_u8(rest, 42)?,
             }),
             tag::PROXY_INIT_MARKET => Ok(Self::ProxyInitMarket {
                 market_group_id: read_pubkey(rest, 0)?,
@@ -381,13 +402,15 @@ mod tests {
         data.extend_from_slice(&9_999u64.to_le_bytes());
         data.push(255);
         data.push(254);
+        data.push(253);
         assert_eq!(
             PositionInstruction::unpack(&data).unwrap(),
             PositionInstruction::InitLaunch {
                 market: [7u8; 32],
                 reclaim_slot: 9_999,
-                launch_bump: 255,
-                escrow_bump: 254,
+                state_bump: 255,
+                authority_bump: 254,
+                escrow_bump: 253,
             }
         );
     }

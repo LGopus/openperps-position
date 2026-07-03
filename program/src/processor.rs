@@ -19,15 +19,15 @@ use pinocchio::{
     ProgramResult,
 };
 
-use openperps_program::cpi::system_create_account;
-use openperps_program::state::PORTFOLIO_SEED;
 
 use crate::error::PositionError;
 use crate::instruction::PositionInstruction;
 use crate::opcpi;
+use crate::opcpi::system_create_account;
 use crate::state::{
     add_swept_total, init_launch_buffer, launch_of, token_account_amount, token_account_mint,
-    token_account_owner, verify_position_mint, Launch, LAUNCH_SEED, LAUNCH_SIZE, POSITION_SEED,
+    token_account_owner, verify_position_mint, Launch, LAUNCH_SEED, LAUNCH_SIZE, PORTFOLIO_SEED,
+    POSITION_SEED, STATE_SEED,
 };
 
 pub fn process_instruction(
@@ -39,9 +39,18 @@ pub fn process_instruction(
         PositionInstruction::InitLaunch {
             market,
             reclaim_slot,
-            launch_bump,
+            state_bump,
+            authority_bump,
             escrow_bump,
-        } => process_init_launch(program_id, accounts, market, reclaim_slot, launch_bump, escrow_bump),
+        } => process_init_launch(
+            program_id,
+            accounts,
+            market,
+            reclaim_slot,
+            state_bump,
+            authority_bump,
+            escrow_bump,
+        ),
         PositionInstruction::ProxyInitMarket {
             market_group_id,
             asset_slot_capacity,
@@ -163,22 +172,52 @@ fn load_launch(program_id: &Pubkey, launch: &AccountInfo) -> Result<Launch, Posi
     if unsafe { launch.owner() } != program_id {
         return Err(PositionError::InvalidAccountOwner);
     }
-    let data = launch
-        .try_borrow_data()
-        .map_err(|_| PositionError::InvalidAccountData)?;
-    launch_of(&data)
+    let l = {
+        let data = launch
+            .try_borrow_data()
+            .map_err(|_| PositionError::InvalidAccountData)?;
+        launch_of(&data)?
+    };
+    let derived = create_program_address(
+        &[STATE_SEED, l.market.as_ref(), &[l.state_bump]],
+        program_id,
+    )
+    .map_err(|_| PositionError::InvalidAccountData)?;
+    if *launch.key() != derived {
+        return Err(PositionError::InvalidAccountData);
+    }
+    Ok(l)
 }
 
-/// The launch account must sit at the canonical `[LAUNCH_SEED, market]` PDA.
-fn verify_launch_pda(
+/// The data-free authority PDA `[LAUNCH_SEED, market]` every launch-scoped
+/// CPI signs as. Its derivation is re-checked on every call.
+fn require_authority(
     program_id: &Pubkey,
-    launch_key: &Pubkey,
+    l: &Launch,
+    authority: &AccountInfo,
+) -> Result<(), PositionError> {
+    let derived = create_program_address(
+        &[LAUNCH_SEED, l.market.as_ref(), &[l.authority_bump]],
+        program_id,
+    )
+    .map_err(|_| PositionError::InvalidAccountData)?;
+    if *authority.key() != derived {
+        return Err(PositionError::InvalidAccountData);
+    }
+    Ok(())
+}
+
+/// A `[seed, market, bump]` PDA of this program must match `key`.
+fn verify_market_pda(
+    program_id: &Pubkey,
+    seed: &[u8],
+    key: &Pubkey,
     market: &[u8; 32],
     bump: u8,
 ) -> Result<(), PositionError> {
-    let derived = create_program_address(&[LAUNCH_SEED, market.as_ref(), &[bump]], program_id)
+    let derived = create_program_address(&[seed, market.as_ref(), &[bump]], program_id)
         .map_err(|_| PositionError::InvalidAccountData)?;
-    if *launch_key != derived {
+    if *key != derived {
         return Err(PositionError::InvalidAccountData);
     }
     Ok(())
@@ -223,21 +262,26 @@ fn fund_pda(creator: &AccountInfo, pda: &AccountInfo, lamports: u64) -> ProgramR
 
 // ---------- InitLaunch ----------
 
+#[allow(clippy::too_many_arguments)]
 fn process_init_launch(
     program_id: &Pubkey,
     accounts: &[AccountInfo],
     market: [u8; 32],
     reclaim_slot: u64,
-    launch_bump: u8,
+    state_bump: u8,
+    authority_bump: u8,
     escrow_bump: u8,
 ) -> ProgramResult {
-    let [launch, creator, mint, escrow, openperps_program, _system_program, ..] = accounts else {
+    let [launch, launch_authority, creator, mint, escrow, openperps_program, _system_program, ..] =
+        accounts
+    else {
         return Err(PositionError::InvalidInstruction.into());
     };
     if !creator.is_signer() {
         return Err(PositionError::MissingRequiredSignature.into());
     }
-    verify_launch_pda(program_id, launch.key(), &market, launch_bump)?;
+    verify_market_pda(program_id, STATE_SEED, launch.key(), &market, state_bump)?;
+    verify_market_pda(program_id, LAUNCH_SEED, launch_authority.key(), &market, authority_bump)?;
     if !openperps_program.executable() {
         return Err(PositionError::LaunchBindingMismatch.into());
     }
@@ -251,7 +295,7 @@ fn process_init_launch(
     // derivation AND by its recorded mint/owner fields.
     let derived_escrow = create_program_address(
         &[
-            launch.key().as_ref(),
+            launch_authority.key().as_ref(),
             opcpi::TOKEN_PROGRAM_ID.as_ref(),
             mint.key().as_ref(),
             &[escrow_bump],
@@ -269,7 +313,9 @@ fn process_init_launch(
         let e = escrow
             .try_borrow_data()
             .map_err(|_| PositionError::InvalidAccountData)?;
-        if token_account_mint(&e)? != *mint.key() || token_account_owner(&e)? != *launch.key() {
+        if token_account_mint(&e)? != *mint.key()
+            || token_account_owner(&e)? != *launch_authority.key()
+        {
             return Err(PositionError::InvalidAccountData.into());
         }
     }
@@ -277,9 +323,9 @@ fn process_init_launch(
     // Create + initialize the launch account (the PDA signs its own creation).
     let rent = Rent::get()?;
     let lamports = rent.minimum_balance(LAUNCH_SIZE);
-    let bump_arr = [launch_bump];
+    let bump_arr = [state_bump];
     let seeds = [
-        Seed::from(LAUNCH_SEED),
+        Seed::from(STATE_SEED),
         Seed::from(market.as_ref()),
         Seed::from(bump_arr.as_ref()),
     ];
@@ -292,7 +338,8 @@ fn process_init_launch(
         .map_err(|_| PositionError::InvalidAccountData)?;
     init_launch_buffer(
         &mut buf,
-        launch_bump,
+        state_bump,
+        authority_bump,
         openperps_program.key(),
         &market,
         mint.key(),
@@ -315,7 +362,7 @@ fn invoke_as_launch<const N: usize>(
     metas: &[AccountMeta],
     infos: &[&AccountInfo; N],
 ) -> ProgramResult {
-    let bump_arr = [launch.launch_bump];
+    let bump_arr = [launch.authority_bump];
     let seeds = [
         Seed::from(LAUNCH_SEED),
         Seed::from(launch.market.as_ref()),
@@ -338,10 +385,11 @@ fn process_proxy_init_market(
     vault_bump: u8,
     risk_tier: u8,
 ) -> ProgramResult {
-    let [launch, creator, market, mint, openperps_program, ..] = accounts else {
+    let [launch, launch_authority, creator, market, mint, openperps_program, ..] = accounts else {
         return Err(PositionError::InvalidInstruction.into());
     };
     let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
     require_creator(&l, creator)?;
     require_bindings(&l, market, openperps_program)?;
     if *mint.key() != l.mint {
@@ -363,10 +411,10 @@ fn process_proxy_init_market(
     );
     let metas = [
         AccountMeta::new(market.key(), true, false),
-        AccountMeta::readonly_signer(launch.key()),
+        AccountMeta::readonly_signer(launch_authority.key()),
         AccountMeta::readonly(mint.key()),
     ];
-    invoke_as_launch::<3>(&l, &data, &metas, &[market, launch, mint])
+    invoke_as_launch::<3>(&l, &data, &metas, &[market, launch_authority, mint])
 }
 
 fn process_proxy_create_vault(
@@ -374,23 +422,24 @@ fn process_proxy_create_vault(
     accounts: &[AccountInfo],
     fund_lamports: u64,
 ) -> ProgramResult {
-    let [launch, creator, market, vault, mint, system_program, token_program, openperps_program, ..] =
+    let [launch, launch_authority, creator, market, vault, mint, system_program, token_program, openperps_program, ..] =
         accounts
     else {
         return Err(PositionError::InvalidInstruction.into());
     };
     let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
     require_creator(&l, creator)?;
     require_bindings(&l, market, openperps_program)?;
     if *mint.key() != l.mint {
         return Err(PositionError::LaunchBindingMismatch.into());
     }
-    fund_pda(creator, launch, fund_lamports)?;
+    fund_pda(creator, launch_authority, fund_lamports)?;
 
     let data = opcpi::encode_create_vault();
     let metas = [
         AccountMeta::readonly(market.key()),
-        AccountMeta::new(launch.key(), true, true),
+        AccountMeta::new(launch_authority.key(), true, true),
         AccountMeta::new(vault.key(), true, false),
         AccountMeta::readonly(mint.key()),
         AccountMeta::readonly(system_program.key()),
@@ -400,7 +449,7 @@ fn process_proxy_create_vault(
         &l,
         &data,
         &metas,
-        &[market, launch, vault, mint, system_program, token_program],
+        &[market, launch_authority, vault, mint, system_program, token_program],
     )
 }
 
@@ -410,23 +459,30 @@ fn process_proxy_create_house_vault(
     house_bump: u8,
     fund_lamports: u64,
 ) -> ProgramResult {
-    let [launch, creator, market, house_portfolio, system_program, openperps_program, ..] = accounts
+    let [launch, launch_authority, creator, market, house_portfolio, system_program, openperps_program, ..] =
+        accounts
     else {
         return Err(PositionError::InvalidInstruction.into());
     };
     let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
     require_creator(&l, creator)?;
     require_bindings(&l, market, openperps_program)?;
-    fund_pda(creator, launch, fund_lamports)?;
+    fund_pda(creator, launch_authority, fund_lamports)?;
 
     let data = opcpi::encode_create_house_vault(house_bump);
     let metas = [
         AccountMeta::new(market.key(), true, false),
-        AccountMeta::new(launch.key(), true, true),
+        AccountMeta::new(launch_authority.key(), true, true),
         AccountMeta::new(house_portfolio.key(), true, false),
         AccountMeta::readonly(system_program.key()),
     ];
-    invoke_as_launch::<4>(&l, &data, &metas, &[market, launch, house_portfolio, system_program])
+    invoke_as_launch::<4>(
+        &l,
+        &data,
+        &metas,
+        &[market, launch_authority, house_portfolio, system_program],
+    )
 }
 
 fn process_proxy_set_oracle_authority(
@@ -436,23 +492,30 @@ fn process_proxy_set_oracle_authority(
     bump: u8,
     fund_lamports: u64,
 ) -> ProgramResult {
-    let [launch, creator, oracle_pda, market, system_program, openperps_program, ..] = accounts
+    let [launch, launch_authority, creator, oracle_pda, market, system_program, openperps_program, ..] =
+        accounts
     else {
         return Err(PositionError::InvalidInstruction.into());
     };
     let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
     require_creator(&l, creator)?;
     require_bindings(&l, market, openperps_program)?;
-    fund_pda(creator, launch, fund_lamports)?;
+    fund_pda(creator, launch_authority, fund_lamports)?;
 
     let data = opcpi::encode_set_oracle_authority(&new_authority, bump);
     let metas = [
         AccountMeta::new(oracle_pda.key(), true, false),
         AccountMeta::readonly(market.key()),
-        AccountMeta::new(launch.key(), true, true),
+        AccountMeta::new(launch_authority.key(), true, true),
         AccountMeta::readonly(system_program.key()),
     ];
-    invoke_as_launch::<4>(&l, &data, &metas, &[oracle_pda, market, launch, system_program])
+    invoke_as_launch::<4>(
+        &l,
+        &data,
+        &metas,
+        &[oracle_pda, market, launch_authority, system_program],
+    )
 }
 
 fn process_proxy_activate_market(
@@ -461,19 +524,20 @@ fn process_proxy_activate_market(
     asset_index: u32,
     price: u64,
 ) -> ProgramResult {
-    let [launch, creator, market, openperps_program, ..] = accounts else {
+    let [launch, launch_authority, creator, market, openperps_program, ..] = accounts else {
         return Err(PositionError::InvalidInstruction.into());
     };
     let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
     require_creator(&l, creator)?;
     require_bindings(&l, market, openperps_program)?;
 
     let data = opcpi::encode_activate_market(asset_index, price);
     let metas = [
         AccountMeta::new(market.key(), true, false),
-        AccountMeta::readonly_signer(launch.key()),
+        AccountMeta::readonly_signer(launch_authority.key()),
     ];
-    invoke_as_launch::<2>(&l, &data, &metas, &[market, launch])
+    invoke_as_launch::<2>(&l, &data, &metas, &[market, launch_authority])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -489,13 +553,16 @@ fn process_proxy_set_risk_config(
     bump: u8,
     fund_lamports: u64,
 ) -> ProgramResult {
-    let [launch, creator, risk_pda, market, system_program, openperps_program, ..] = accounts else {
+    let [launch, launch_authority, creator, risk_pda, market, system_program, openperps_program, ..] =
+        accounts
+    else {
         return Err(PositionError::InvalidInstruction.into());
     };
     let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
     require_creator(&l, creator)?;
     require_bindings(&l, market, openperps_program)?;
-    fund_pda(creator, launch, fund_lamports)?;
+    fund_pda(creator, launch_authority, fund_lamports)?;
 
     let data = opcpi::encode_set_risk_config(
         oi_multiplier_bps,
@@ -509,10 +576,15 @@ fn process_proxy_set_risk_config(
     let metas = [
         AccountMeta::new(risk_pda.key(), true, false),
         AccountMeta::readonly(market.key()),
-        AccountMeta::new(launch.key(), true, true),
+        AccountMeta::new(launch_authority.key(), true, true),
         AccountMeta::readonly(system_program.key()),
     ];
-    invoke_as_launch::<4>(&l, &data, &metas, &[risk_pda, market, launch, system_program])
+    invoke_as_launch::<4>(
+        &l,
+        &data,
+        &metas,
+        &[risk_pda, market, launch_authority, system_program],
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -526,34 +598,42 @@ fn process_proxy_set_dex_pool(
     bump: u8,
     fund_lamports: u64,
 ) -> ProgramResult {
-    let [launch, creator, dexpool_pda, market, system_program, openperps_program, ..] = accounts
-    else {
-        return Err(PositionError::InvalidInstruction.into());
-    };
-    let l = load_launch(program_id, launch)?;
-    require_creator(&l, creator)?;
-    require_bindings(&l, market, openperps_program)?;
-    fund_pda(creator, launch, fund_lamports)?;
-
-    let data = opcpi::encode_set_dex_pool(&base_vault, &quote_vault, base_decimals, min_quote_depth, bump);
-    let metas = [
-        AccountMeta::new(dexpool_pda.key(), true, false),
-        AccountMeta::readonly(market.key()),
-        AccountMeta::new(launch.key(), true, true),
-        AccountMeta::readonly(system_program.key()),
-    ];
-    invoke_as_launch::<4>(&l, &data, &metas, &[dexpool_pda, market, launch, system_program])
-}
-
-// ---------- SweepToHouse (permissionless) ----------
-
-fn process_sweep_to_house(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
-    let [launch, escrow, market, house_portfolio, vault_token, token_program, openperps_program, ..] =
+    let [launch, launch_authority, creator, dexpool_pda, market, system_program, openperps_program, ..] =
         accounts
     else {
         return Err(PositionError::InvalidInstruction.into());
     };
     let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
+    require_creator(&l, creator)?;
+    require_bindings(&l, market, openperps_program)?;
+    fund_pda(creator, launch_authority, fund_lamports)?;
+
+    let data = opcpi::encode_set_dex_pool(&base_vault, &quote_vault, base_decimals, min_quote_depth, bump);
+    let metas = [
+        AccountMeta::new(dexpool_pda.key(), true, false),
+        AccountMeta::readonly(market.key()),
+        AccountMeta::new(launch_authority.key(), true, true),
+        AccountMeta::readonly(system_program.key()),
+    ];
+    invoke_as_launch::<4>(
+        &l,
+        &data,
+        &metas,
+        &[dexpool_pda, market, launch_authority, system_program],
+    )
+}
+
+// ---------- SweepToHouse (permissionless) ----------
+
+fn process_sweep_to_house(program_id: &Pubkey, accounts: &[AccountInfo]) -> ProgramResult {
+    let [launch, launch_authority, escrow, market, house_portfolio, vault_token, token_program, openperps_program, ..] =
+        accounts
+    else {
+        return Err(PositionError::InvalidInstruction.into());
+    };
+    let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
     require_bindings(&l, market, openperps_program)?;
     if *escrow.key() != l.escrow {
         return Err(PositionError::LaunchBindingMismatch.into());
@@ -575,7 +655,7 @@ fn process_sweep_to_house(program_id: &Pubkey, accounts: &[AccountInfo]) -> Prog
     let metas = [
         AccountMeta::new(market.key(), true, false),
         AccountMeta::new(house_portfolio.key(), true, false),
-        AccountMeta::readonly_signer(launch.key()),
+        AccountMeta::readonly_signer(launch_authority.key()),
         AccountMeta::new(escrow.key(), true, false),
         AccountMeta::new(vault_token.key(), true, false),
         AccountMeta::readonly(token_program.key()),
@@ -584,7 +664,7 @@ fn process_sweep_to_house(program_id: &Pubkey, accounts: &[AccountInfo]) -> Prog
         &l,
         &data,
         &metas,
-        &[market, house_portfolio, launch, escrow, vault_token, token_program],
+        &[market, house_portfolio, launch_authority, escrow, vault_token, token_program],
     )?;
 
     let mut buf = launch
@@ -601,12 +681,13 @@ fn process_reclaim_house(
     accounts: &[AccountInfo],
     amount: u128,
 ) -> ProgramResult {
-    let [launch, creator, market, house_portfolio, vault_token, creator_token, token_program, hlp_config, house_lock, openperps_program, ..] =
+    let [launch, launch_authority, creator, market, house_portfolio, vault_token, creator_token, token_program, hlp_config, house_lock, openperps_program, ..] =
         accounts
     else {
         return Err(PositionError::InvalidInstruction.into());
     };
     let l = load_launch(program_id, launch)?;
+    require_authority(program_id, &l, launch_authority)?;
     require_creator(&l, creator)?;
     require_bindings(&l, market, openperps_program)?;
 
@@ -622,7 +703,7 @@ fn process_reclaim_house(
     let metas = [
         AccountMeta::new(market.key(), true, false),
         AccountMeta::new(house_portfolio.key(), true, false),
-        AccountMeta::readonly_signer(launch.key()),
+        AccountMeta::readonly_signer(launch_authority.key()),
         AccountMeta::new(vault_token.key(), true, false),
         AccountMeta::new(creator_token.key(), true, false),
         AccountMeta::readonly(token_program.key()),
@@ -636,7 +717,7 @@ fn process_reclaim_house(
         &[
             market,
             house_portfolio,
-            launch,
+            launch_authority,
             vault_token,
             creator_token,
             token_program,
@@ -675,7 +756,7 @@ fn process_open_position(
     position_bump: u8,
     portfolio_bump: u8,
 ) -> ProgramResult {
-    let [launch, market, house_portfolio, portfolio, position, nft_mint, holder, holder_nft, position_token, vault_token, token_program, system_program, openperps_program, house_cap, fee_config, risk_config, ..] =
+    let [launch, market, house_portfolio, portfolio, position, nft_mint, holder, holder_nft, position_token, vault_token, token_program, token22_program, system_program, openperps_program, house_cap, fee_config, risk_config, ..] =
         accounts
     else {
         return Err(PositionError::InvalidInstruction.into());
@@ -683,10 +764,17 @@ fn process_open_position(
     if !holder.is_signer() {
         return Err(PositionError::MissingRequiredSignature.into());
     }
-    // A position with no collateral or no position is meaningless; refuse
+    // A position with no collateral or no exposure is meaningless; refuse
     // early rather than mint a dead NFT.
     if deposit_amount == 0 || size_q == 0 {
         return Err(PositionError::InvalidInstructionData.into());
+    }
+    // Two token programs are in play: v1 for the collateral (the launch mint)
+    // and Token-2022 for the position NFT. Pin both identities.
+    if *token_program.key() != opcpi::TOKEN_PROGRAM_ID
+        || *token22_program.key() != opcpi::TOKEN_2022_PROGRAM_ID
+    {
+        return Err(PositionError::InvalidAccountData.into());
     }
 
     let l = load_launch(program_id, launch)?;
@@ -717,20 +805,22 @@ fn process_open_position(
         return Err(PositionError::InvalidAccountData.into());
     }
 
-    // The NFT mint must be fresh and fully surrendered to the position PDA:
-    // supply 0, decimals 0, mint authority == position PDA, no freeze
-    // authority. After this instruction the supply is fixed at exactly 1.
-    if unsafe { nft_mint.owner() } != &opcpi::TOKEN_PROGRAM_ID {
+    // The NFT mint must be a fresh Token-2022 mint fully surrendered to the
+    // position PDA: supply 0, decimals 0, mint authority == position PDA, no
+    // freeze authority, and EXACTLY the whitelisted extensions
+    // (MintCloseAuthority == position PDA, MetadataPointer == the mint
+    // itself). After this instruction the supply is fixed at exactly 1.
+    if unsafe { nft_mint.owner() } != &opcpi::TOKEN_2022_PROGRAM_ID {
         return Err(PositionError::InvalidAccountOwner.into());
     }
     {
         let m = nft_mint
             .try_borrow_data()
             .map_err(|_| PositionError::InvalidAccountData)?;
-        verify_position_mint(&m, position.key())?;
+        verify_position_mint(&m, nft_mint.key(), position.key())?;
     }
-    // The NFT lands in a token account of that mint (usually the holder's).
-    if unsafe { holder_nft.owner() } != &opcpi::TOKEN_PROGRAM_ID {
+    // The NFT lands in a Token-2022 account of that mint (usually the holder's).
+    if unsafe { holder_nft.owner() } != &opcpi::TOKEN_2022_PROGRAM_ID {
         return Err(PositionError::InvalidAccountOwner.into());
     }
     {
@@ -758,10 +848,35 @@ fn process_open_position(
 
     let bump_arr = [position_bump];
 
-    // 1) Mint the single position unit to the holder, then destroy the mint
-    //    authority: the NFT supply is 1, forever.
-    opcpi::token_mint_to_one(nft_mint, holder_nft, position, &[position_signer!(nft_mint.key(), bump_arr)])?;
-    opcpi::token_revoke_mint_authority(nft_mint, position, &[position_signer!(nft_mint.key(), bump_arr)])?;
+    // 1) Write the metadata INTO the mint account (TokenMetadata extension:
+    //    fully on-chain, no URI hosting), mint the single position unit to
+    //    the holder, then destroy the mint authority: supply is 1, forever.
+    let name: &str = if side == 1 {
+        "OpenPerps Short Position"
+    } else {
+        "OpenPerps Long Position"
+    };
+    opcpi::token_metadata_initialize(
+        nft_mint,
+        position,
+        position,
+        name,
+        "OPPOS",
+        &[position_signer!(nft_mint.key(), bump_arr)],
+    )?;
+    opcpi::token_mint_to_one(
+        &opcpi::TOKEN_2022_PROGRAM_ID,
+        nft_mint,
+        holder_nft,
+        position,
+        &[position_signer!(nft_mint.key(), bump_arr)],
+    )?;
+    opcpi::token_revoke_mint_authority(
+        &opcpi::TOKEN_2022_PROGRAM_ID,
+        nft_mint,
+        position,
+        &[position_signer!(nft_mint.key(), bump_arr)],
+    )?;
 
     // 2) Create the PDA-owned portfolio (the PDA pays rent; the holder
     //    pre-funds it with lamports in the same transaction).
@@ -848,13 +963,18 @@ fn process_close_position(
     withdraw_amount: u128,
     position_bump: u8,
 ) -> ProgramResult {
-    let [launch, market, house_portfolio, portfolio, position, nft_mint, holder, holder_nft, vault_token, holder_token, token_program, openperps_program, house_cap, fee_config, risk_config, ..] =
+    let [launch, market, house_portfolio, portfolio, position, nft_mint, holder, holder_nft, position_token, vault_token, holder_token, token_program, token22_program, openperps_program, house_cap, fee_config, risk_config, ..] =
         accounts
     else {
         return Err(PositionError::InvalidInstruction.into());
     };
     if !holder.is_signer() {
         return Err(PositionError::MissingRequiredSignature.into());
+    }
+    if *token_program.key() != opcpi::TOKEN_PROGRAM_ID
+        || *token22_program.key() != opcpi::TOKEN_2022_PROGRAM_ID
+    {
+        return Err(PositionError::InvalidAccountData.into());
     }
 
     let l = load_launch(program_id, launch)?;
@@ -869,9 +989,9 @@ fn process_close_position(
         return Err(PositionError::InvalidAccountData.into());
     }
 
-    // Bearer check: the signer must hold exactly the 1-of-1 position. This is
-    // the ONLY authorization; there is no allowlist and no creator override.
-    if unsafe { holder_nft.owner() } != &opcpi::TOKEN_PROGRAM_ID {
+    // Bearer check: the signer must hold exactly the 1-of-1 position NFT. This
+    // is the ONLY authorization; there is no allowlist and no creator override.
+    if unsafe { holder_nft.owner() } != &opcpi::TOKEN_2022_PROGRAM_ID {
         return Err(PositionError::InvalidAccountOwner.into());
     }
     {
@@ -883,6 +1003,18 @@ fn process_close_position(
             || token_account_amount(&a)? != 1
         {
             return Err(PositionError::NotPositionHolder.into());
+        }
+    }
+    // The canonical collateral staging account (closed below, rent to holder).
+    if unsafe { position_token.owner() } != &opcpi::TOKEN_PROGRAM_ID {
+        return Err(PositionError::InvalidAccountOwner.into());
+    }
+    {
+        let a = position_token
+            .try_borrow_data()
+            .map_err(|_| PositionError::InvalidAccountData)?;
+        if token_account_mint(&a)? != l.mint || token_account_owner(&a)? != *position.key() {
+            return Err(PositionError::InvalidAccountData.into());
         }
     }
 
@@ -955,9 +1087,64 @@ fn process_close_position(
         )?;
     }
 
-    // 4) Burn the position. The savings book is spent; the position PDA can
-    //    never sign again because no one can ever hold the NFT again.
-    opcpi::token_burn_one(holder_nft, nft_mint, holder)?;
+    // 4) Burn the position NFT. The position PDA can never sign again
+    //    because no one can ever hold the NFT again.
+    opcpi::token_burn_one(&opcpi::TOKEN_2022_PROGRAM_ID, holder_nft, nft_mint, holder)?;
+
+    // 5) Rent hygiene: every account this position ever created is closed and
+    //    every lamport flows back to the holder.
+    //    5a) Drain any dust from the staging account first (a stranger's
+    //        donation must never wedge the close), then close it.
+    let staged = {
+        let a = position_token
+            .try_borrow_data()
+            .map_err(|_| PositionError::InvalidAccountData)?;
+        token_account_amount(&a)?
+    };
+    if staged > 0 {
+        opcpi::token_transfer_signed(
+            &opcpi::TOKEN_PROGRAM_ID,
+            position_token,
+            holder_token,
+            position,
+            staged,
+            &[position_signer!(nft_mint.key(), bump_arr)],
+        )?;
+    }
+    opcpi::token_close_account(
+        &opcpi::TOKEN_PROGRAM_ID,
+        position_token,
+        holder,
+        position,
+        &[position_signer!(nft_mint.key(), bump_arr)],
+    )?;
+    //    5b) Close the holder's NFT token account (empty after the burn).
+    opcpi::token_close_account(
+        &opcpi::TOKEN_2022_PROGRAM_ID,
+        holder_nft,
+        holder,
+        holder,
+        &[],
+    )?;
+    //    5c) Close the mint itself (supply is 0 after the burn; the
+    //        MintCloseAuthority verified at open is the position PDA).
+    opcpi::token_close_account(
+        &opcpi::TOKEN_2022_PROGRAM_ID,
+        nft_mint,
+        holder,
+        position,
+        &[position_signer!(nft_mint.key(), bump_arr)],
+    )?;
+    //    5d) Sweep the position PDA's leftover lamports (rent prefund surplus).
+    let leftover = position.lamports();
+    if leftover > 0 {
+        opcpi::system_transfer_signed(
+            position,
+            holder,
+            leftover,
+            &[position_signer!(nft_mint.key(), bump_arr)],
+        )?;
+    }
 
     Ok(())
 }

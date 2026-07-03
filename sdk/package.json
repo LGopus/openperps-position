@@ -1,6 +1,6 @@
 {
   "name": "@opp-oss/position",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Bearer-instrument perp positions (positions) and streamed launch liquidity over an OpenPerps deployment.",
   "license": "Apache-2.0",
   "author": "itsbenjiidunn",
@@ -39,7 +39,8 @@
     "build": "tsc -p tsconfig.build.json",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test test/*.test.ts"
+    "test": "tsx --test test/*.test.ts",
+    "e2e": "tsx scripts/devnet-e2e.ts"
   },
   "dependencies": {
     "@opp-oss/sdk": "^1.8.0"
@@ -54,9 +55,13 @@
     }
   },
   "devDependencies": {
+    "@solana/spl-token": "^0.4.14",
     "@solana/web3.js": "^1.95.0",
     "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
+  },
+  "bin": {
+    "opp-position": "./dist/cli.js"
   }
 }

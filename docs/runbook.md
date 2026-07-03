@@ -1,0 +1,72 @@
+# Deployment runbook
+
+How to stand a deployment up, and how to make its guarantees irreversible.
+The order matters: every step below reduces what the deployer can do, and the
+trust report (`opp-position audit`) turns green as each one lands.
+
+## 1. Build and deploy
+
+```
+# build (WSL / Linux, Agave toolchain)
+cargo-build-sbf --manifest-path program/Cargo.toml
+
+# deploy (any funded keypair; keep the program keypair offline afterward)
+solana program deploy target/deploy/openperps_position.so \
+  --program-id target/deploy/openperps_position-keypair.json \
+  --keypair <payer.json> --url <cluster>
+```
+
+Deploy (or reuse) an OpenPerps program the same way; the position program
+binds to whichever OpenPerps deployment each launch records.
+
+## 2. Decide who holds the upgrade authority
+
+On Solana the "owner" of an upgradeable program is its **upgrade authority**.
+It is a transferable capability:
+
+```
+# hand it to another wallet or a multisig (e.g. Squads)
+solana program set-upgrade-authority <PROGRAM_ID> \
+  --new-upgrade-authority <PUBKEY> --upgrade-authority <current.json>
+
+# or burn it: the program becomes immutable, permanently
+solana program set-upgrade-authority <PROGRAM_ID> \
+  --upgrade-authority <current.json> --final
+```
+
+Know exactly what the authority can do. It can upgrade the program to
+arbitrary code, and it can `solana program close <PROGRAM_ID>`, which makes
+the program non-executable. Closing does NOT let anyone take user funds, but
+it strands them: vault tokens sit behind PDA signatures that no longer
+execute. So the goal "the deployer can walk away but can never take or block
+user money" has exactly one configuration:
+
+| Upgrade authority | Deployer can steal | Deployer can brick withdrawals |
+|---|---|---|
+| deployer wallet | yes (upgrade to hostile code) | yes (upgrade or close) |
+| multisig / timelock | only with the quorum | only with the quorum |
+| **burned (`--final`)** | **no** | **no** |
+
+Burn both programs' authorities for a production deployment. The audit's
+first two checks (`positionFrozen`, `openperpsFrozen`) verify exactly this,
+so integrators can see it rather than take anyone's word.
+
+## 3. Launch checklist
+
+1. `buildPositionLaunch` with `reclaimSlot: 0n` for a permanently committed
+   seed (any other value is shown verbatim by the audit).
+2. Create the vesting stream on the lock platform with **recipient = the
+   launch authority PDA** and cancellation disabled. `verifyStream` flags a
+   sender-cancelable stream.
+3. Anyone runs `opp-position sweep <market>` on whatever schedule they like;
+   liquidity depth tracks the unlock schedule and nothing else.
+4. Once a real pool exists, graduate the oracle (`ProxySetDexPool`, a one-way
+   ratchet upstream) so the mark comes from on-chain reserves and the relayer
+   key stops mattering.
+
+## 4. The exit story requires nothing from you
+
+Positions are Token-2022 NFTs in holder wallets; `opp-position close` (or any
+client built on the SDK) flattens, settles, pays out, burns, and reclaims all
+rent against nothing but the two programs. Publish the program ids; that is
+the entire operational dependency surface of an exit.
