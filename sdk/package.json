@@ -1,13 +1,13 @@
 {
-  "name": "@opp-oss/passbook",
+  "name": "@opp-oss/position",
   "version": "0.1.0",
-  "description": "Bearer-instrument perp positions (passbooks) and streamed launch liquidity over an OpenPerps deployment.",
+  "description": "Bearer-instrument perp positions (positions) and streamed launch liquidity over an OpenPerps deployment.",
   "license": "Apache-2.0",
   "author": "itsbenjiidunn",
-  "homepage": "https://github.com/itsbenjiidunn/openperps-passbook#readme",
+  "homepage": "https://github.com/itsbenjiidunn/openperps-position#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/itsbenjiidunn/openperps-passbook.git",
+    "url": "git+https://github.com/itsbenjiidunn/openperps-position.git",
     "directory": "sdk"
   },
   "keywords": [

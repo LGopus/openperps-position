@@ -1,12 +1,12 @@
-/// Open / close builders for passbook positions. Pure (no network).
+/// Open / close builders for position positions. Pure (no network).
 ///
 /// Opening produces one transaction: create + initialize the 1-of-1 NFT mint,
 /// prepare the token accounts, pre-fund the position PDA, then the program
-/// instruction that mints the passbook, opens the PDA-owned portfolio,
+/// instruction that mints the position, opens the PDA-owned portfolio,
 /// deposits, and places the order.
 ///
 /// Closing is burn-to-close: the program flattens, settles, withdraws to the
-/// holder, and burns the passbook. Flatten parameters are caller-supplied and
+/// holder, and burns the position. Flatten parameters are caller-supplied and
 /// ENGINE-verified: if they do not fully close the position, the withdraw
 /// refuses (open legs) and the whole transaction reverts, so a wrong client
 /// can never lose the position, only fail to close it.
@@ -14,8 +14,8 @@
 import { PublicKey, SystemProgram, type TransactionInstruction, type Connection } from "@solana/web3.js";
 import { portfolioPda, portfolioAccountSize, houseCapPda, feeConfigPda, riskConfigPda, housePortfolioPda, VAULT_SEED } from "@opp-oss/sdk";
 
-import { passbookPda, ata, MINT_SIZE, TOKEN_PROGRAM_ID } from "./pda.js";
-import { openPassbookIx, closePassbookIx } from "./instructions.js";
+import { positionPda, ata, MINT_SIZE, TOKEN_PROGRAM_ID } from "./pda.js";
+import { openPositionIx, closePositionIx } from "./instructions.js";
 import { createAtaIdempotentIx } from "./launch.js";
 
 export const SIDE_LONG = 0;
@@ -35,14 +35,14 @@ export async function fetchOpenRents(connection: Connection): Promise<OpenRents>
   return { nftMint: BigInt(nftMint), portfolio: BigInt(portfolio) };
 }
 
-export interface OpenPassbookInput {
-  passbookProgram: PublicKey;
+export interface OpenPositionInput {
+  positionProgram: PublicKey;
   openperpsProgram: PublicKey;
   launch: PublicKey;
   market: PublicKey;
   /// The launch token (collateral of the coin-margin market).
   mint: PublicKey;
-  /// Fresh keypair public key for the passbook NFT (caller signs with it).
+  /// Fresh keypair public key for the position NFT (caller signs with it).
   nftMint: PublicKey;
   holder: PublicKey;
   /// The holder's token account holding the collateral to deposit.
@@ -56,7 +56,7 @@ export interface OpenPassbookInput {
   rents: OpenRents;
 }
 
-export interface OpenPassbook {
+export interface OpenPosition {
   position: PublicKey;
   portfolio: PublicKey;
   holderNftAccount: PublicKey;
@@ -70,9 +70,9 @@ export interface OpenPassbook {
 function initializeNftMintIx(nftMint: PublicKey, mintAuthority: PublicKey): TransactionInstruction {
   const data = new Uint8Array(1 + 1 + 32 + 1);
   data[0] = 20;
-  data[1] = 0; // decimals: a passbook is indivisible
+  data[1] = 0; // decimals: a position is indivisible
   data.set(mintAuthority.toBytes(), 2);
-  data[34] = 0; // freeze authority: None (a freezable passbook is refused on-chain too)
+  data[34] = 0; // freeze authority: None (a freezable position is refused on-chain too)
   return {
     programId: TOKEN_PROGRAM_ID,
     keys: [{ pubkey: nftMint, isSigner: false, isWritable: true }],
@@ -101,8 +101,8 @@ function tokenTransferIx(
   } as TransactionInstruction;
 }
 
-export function buildOpenPassbook(input: OpenPassbookInput): OpenPassbook {
-  const [position, positionBump] = passbookPda(input.passbookProgram, input.nftMint);
+export function buildOpenPosition(input: OpenPositionInput): OpenPosition {
+  const [position, positionBump] = positionPda(input.positionProgram, input.nftMint);
   const [portfolio, portfolioBump] = portfolioPda(input.openperpsProgram, position, input.market);
   const [holderNftAccount] = ata(input.holder, input.nftMint);
   const [positionToken] = ata(position, input.mint);
@@ -125,7 +125,7 @@ export function buildOpenPassbook(input: OpenPassbookInput): OpenPassbook {
       programId: TOKEN_PROGRAM_ID,
     }),
     initializeNftMintIx(input.nftMint, position),
-    // Where the passbook lands and where the collateral stages.
+    // Where the position lands and where the collateral stages.
     createAtaIdempotentIx({
       payer: input.holder,
       ataAddress: holderNftAccount,
@@ -146,9 +146,9 @@ export function buildOpenPassbook(input: OpenPassbookInput): OpenPassbook {
       toPubkey: position,
       lamports: Number(input.rents.portfolio),
     }),
-    // Mint the passbook, open the portfolio, deposit, place the order.
-    openPassbookIx({
-      passbookProgram: input.passbookProgram,
+    // Mint the position, open the portfolio, deposit, place the order.
+    openPositionIx({
+      positionProgram: input.positionProgram,
       launch: input.launch,
       market: input.market,
       housePortfolio,
@@ -177,8 +177,8 @@ export function buildOpenPassbook(input: OpenPassbookInput): OpenPassbook {
   return { position, portfolio, holderNftAccount, positionToken, instructions };
 }
 
-export interface ClosePassbookInput {
-  passbookProgram: PublicKey;
+export interface ClosePositionInput {
+  positionProgram: PublicKey;
   openperpsProgram: PublicKey;
   launch: PublicKey;
   market: PublicKey;
@@ -201,8 +201,8 @@ export interface ClosePassbookInput {
   withdrawAmount: bigint;
 }
 
-export function buildClosePassbook(input: ClosePassbookInput): TransactionInstruction[] {
-  const [position, positionBump] = passbookPda(input.passbookProgram, input.nftMint);
+export function buildClosePosition(input: ClosePositionInput): TransactionInstruction[] {
+  const [position, positionBump] = positionPda(input.positionProgram, input.nftMint);
   const [portfolio] = portfolioPda(input.openperpsProgram, position, input.market);
   const [holderNftAccount] = ata(input.holder, input.nftMint);
   const [housePortfolio] = housePortfolioPda(input.openperpsProgram, input.market);
@@ -226,8 +226,8 @@ export function buildClosePassbook(input: ClosePassbookInput): TransactionInstru
     );
   }
   instructions.push(
-    closePassbookIx({
-      passbookProgram: input.passbookProgram,
+    closePositionIx({
+      positionProgram: input.positionProgram,
       launch: input.launch,
       market: input.market,
       housePortfolio,

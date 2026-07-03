@@ -6,7 +6,7 @@ use pinocchio::program_error::ProgramError;
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PassbookError {
+pub enum PositionError {
     /// Instruction tag byte did not match any known instruction.
     InvalidInstruction = 0,
     /// Instruction payload was malformed or too short.
@@ -31,19 +31,19 @@ pub enum PassbookError {
     /// The launch seed is permanently committed (`reclaim_slot == 0`) or the
     /// reclaim slot has not passed yet.
     ReclaimLocked = 10,
-    /// The passbook NFT mint is malformed: wrong decimals / supply / mint
-    /// authority, or it carries a freeze authority (a freezable passbook could
+    /// The position NFT mint is malformed: wrong decimals / supply / mint
+    /// authority, or it carries a freeze authority (a freezable position could
     /// be griefed, so it is refused outright).
-    InvalidPassbookMint = 11,
-    /// The signer does not hold the passbook NFT (token account must hold
+    InvalidPositionMint = 11,
+    /// The signer does not hold the position NFT (token account must hold
     /// exactly 1 of the mint and be owned by the signer).
-    NotPassbookHolder = 12,
+    NotPositionHolder = 12,
     /// The escrow has nothing to sweep.
     NothingToSweep = 13,
 }
 
-impl From<PassbookError> for ProgramError {
-    fn from(e: PassbookError) -> Self {
+impl From<PositionError> for ProgramError {
+    fn from(e: PositionError) -> Self {
         ProgramError::Custom(e as u32)
     }
 }

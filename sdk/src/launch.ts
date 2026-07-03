@@ -1,5 +1,5 @@
 /// High-level launch builder: every instruction, in order, to stand up a
-/// passbook market whose authority is the launch PDA from block one. Pure (no
+/// position market whose authority is the launch PDA from block one. Pure (no
 /// network); fetch the rent numbers with `fetchLaunchRents` first.
 
 import { Keypair, PublicKey, SystemProgram, type TransactionInstruction, type Connection } from "@solana/web3.js";
@@ -56,8 +56,8 @@ export async function fetchLaunchRents(
   };
 }
 
-export interface PassbookLaunchInput {
-  passbookProgram: PublicKey;
+export interface PositionLaunchInput {
+  positionProgram: PublicKey;
   openperpsProgram: PublicKey;
   /// The creator: pays rents, is recorded in the launch, may reclaim after
   /// `reclaimSlot` (0 = never). The creator is NOT the market authority; the
@@ -90,7 +90,7 @@ export interface PassbookLaunchInput {
   };
 }
 
-export interface PassbookLaunch {
+export interface PositionLaunch {
   launch: PublicKey;
   escrow: PublicKey;
   vault: PublicKey;
@@ -121,8 +121,8 @@ export function createAtaIdempotentIx(args: {
   } as TransactionInstruction;
 }
 
-export function buildPassbookLaunch(input: PassbookLaunchInput): PassbookLaunch {
-  const [launch, launchBump] = launchPda(input.passbookProgram, input.market);
+export function buildPositionLaunch(input: PositionLaunchInput): PositionLaunch {
+  const [launch, launchBump] = launchPda(input.positionProgram, input.market);
   const [escrow, escrowBump] = escrowAta(launch, input.mint);
   const [vault, vaultBump] = PublicKey.findProgramAddressSync(
     [VAULT_SEED, input.market.toBuffer()],
@@ -133,7 +133,7 @@ export function buildPassbookLaunch(input: PassbookLaunchInput): PassbookLaunch 
   const [riskPda, riskBump] = riskConfigPda(input.openperpsProgram, input.market);
 
   const common = {
-    passbookProgram: input.passbookProgram,
+    positionProgram: input.positionProgram,
     launch,
     creator: input.creator,
     market: input.market,

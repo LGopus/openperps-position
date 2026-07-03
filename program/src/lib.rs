@@ -1,18 +1,18 @@
-//! OPP Passbook: bearer-instrument perp positions and streamed launch
+//! OPP Position: bearer-instrument perp positions and streamed launch
 //! liquidity on top of an OpenPerps deployment.
 //!
 //! This program deliberately owns NO market risk logic. The Percolator engine
 //! (formally verified upstream) and the OpenPerps wrapper stay untouched;
-//! Passbook is an OWNERSHIP layer over them:
+//! OpenPerps Position is an OWNERSHIP layer over them:
 //!
-//! - The market authority of a passbook launch is a `[b"launch", market]` PDA
+//! - The market authority of a position launch is a `[b"launch", market]` PDA
 //!   of this program. No human holds the authority key, so the only powers
 //!   that exist are the instructions written here.
 //! - The House is funded exclusively by sweeping a launch escrow (the ATA of
 //!   the launch PDA) that an EXTERNAL lock platform streams into. The creator
 //!   never holds the tokens between the lock and the House.
-//! - Every position is owned by a `[b"passbook", nft_mint]` PDA and its only
-//!   key is a 1-of-1 SPL NFT, the passbook. Burn the passbook and the program
+//! - Every position is owned by a `[b"position", nft_mint]` PDA and its only
+//!   key is a 1-of-1 SPL NFT, the position. Burn the position and the program
 //!   flattens, settles, and pays out principal plus PnL to the holder, with no
 //!   website, keeper, or creator in the loop.
 #![cfg_attr(target_os = "solana", no_std)]

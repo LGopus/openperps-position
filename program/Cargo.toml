@@ -1,16 +1,16 @@
-# OPP Passbook on-chain program: a trust-minimizing ownership layer over an
+# OPP Position on-chain program: a trust-minimizing ownership layer over an
 # OpenPerps deployment. It never re-implements the risk engine; it owns keys
 # (the market authority and every position owner are PDAs of this program) and
 # proxies a fixed, whitelisted set of OpenPerps instructions through them.
 [package]
-name = "passbook-program"
+name = "openperps-position"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 
 [lib]
 crate-type = ["cdylib", "lib"]
-name = "passbook_program"
+name = "openperps_position"
 
 [dependencies]
 pinocchio = "0.8"

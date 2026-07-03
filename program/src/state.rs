@@ -1,21 +1,21 @@
 //! Account state. One account type: `Launch`, the per-market record that binds
-//! a passbook launch to one OpenPerps deployment, one market, one mint, one
+//! a position launch to one OpenPerps deployment, one market, one mint, one
 //! escrow, and one (optional, fixed-at-birth) reclaim policy.
 //!
 //! Positions have NO state account on purpose: a position is fully described
-//! by its passbook NFT mint. The owner of the OpenPerps portfolio is the
-//! `[PASSBOOK_SEED, nft_mint]` PDA, so `(nft_mint, market)` re-derives
+//! by its position NFT mint. The owner of the OpenPerps portfolio is the
+//! `[POSITION_SEED, nft_mint]` PDA, so `(nft_mint, market)` re-derives
 //! everything and there is nothing extra to create, rent, or forget.
 
-use crate::error::PassbookError;
+use crate::error::PositionError;
 
 /// PDA seed for the per-market launch state AND the market authority:
 /// `[LAUNCH_SEED, market]`.
 pub const LAUNCH_SEED: &[u8] = b"launch";
-/// PDA seed for a position owner: `[PASSBOOK_SEED, nft_mint]`.
-pub const PASSBOOK_SEED: &[u8] = b"passbook";
+/// PDA seed for a position owner: `[POSITION_SEED, nft_mint]`.
+pub const POSITION_SEED: &[u8] = b"position";
 
-pub const LAUNCH_DISCRIMINATOR: [u8; 8] = *b"OPPASSBK";
+pub const LAUNCH_DISCRIMINATOR: [u8; 8] = *b"OPLAUNCH";
 pub const LAUNCH_VERSION: u8 = 1;
 
 /// Fixed layout size of a `Launch` account.
@@ -64,15 +64,15 @@ fn read_u64(buf: &[u8], off: usize) -> u64 {
 }
 
 /// Decode a `Launch` account, verifying size + discriminator + version.
-pub fn launch_of(buf: &[u8]) -> Result<Launch, PassbookError> {
+pub fn launch_of(buf: &[u8]) -> Result<Launch, PositionError> {
     if buf.len() < LAUNCH_SIZE {
-        return Err(PassbookError::InvalidAccountData);
+        return Err(PositionError::InvalidAccountData);
     }
     if buf[OFF_DISC..OFF_DISC + 8] != LAUNCH_DISCRIMINATOR {
-        return Err(PassbookError::InvalidAccountData);
+        return Err(PositionError::InvalidAccountData);
     }
     if buf[OFF_VERSION] != LAUNCH_VERSION {
-        return Err(PassbookError::InvalidAccountData);
+        return Err(PositionError::InvalidAccountData);
     }
     Ok(Launch {
         launch_bump: buf[OFF_LAUNCH_BUMP],
@@ -99,12 +99,12 @@ pub fn init_launch_buffer(
     creator: &[u8; 32],
     reclaim_slot: u64,
     created_slot: u64,
-) -> Result<(), PassbookError> {
+) -> Result<(), PositionError> {
     if buf.len() < LAUNCH_SIZE {
-        return Err(PassbookError::InvalidAccountData);
+        return Err(PositionError::InvalidAccountData);
     }
     if buf[OFF_DISC..OFF_DISC + 8] == LAUNCH_DISCRIMINATOR {
-        return Err(PassbookError::AccountAlreadyInitialized);
+        return Err(PositionError::AccountAlreadyInitialized);
     }
     buf[OFF_DISC..OFF_DISC + 8].copy_from_slice(&LAUNCH_DISCRIMINATOR);
     buf[OFF_VERSION] = LAUNCH_VERSION;
@@ -123,9 +123,9 @@ pub fn init_launch_buffer(
 
 /// Add a swept amount to the lifetime counter (saturating: the counter is
 /// informational, it must never be able to block a sweep).
-pub fn add_swept_total(buf: &mut [u8], amount: u64) -> Result<(), PassbookError> {
+pub fn add_swept_total(buf: &mut [u8], amount: u64) -> Result<(), PositionError> {
     if buf.len() < LAUNCH_SIZE {
-        return Err(PassbookError::InvalidAccountData);
+        return Err(PositionError::InvalidAccountData);
     }
     let cur = read_u64(buf, OFF_SWEPT_TOTAL);
     let next = cur.saturating_add(amount);
@@ -138,35 +138,35 @@ pub fn add_swept_total(buf: &mut [u8], amount: u64) -> Result<(), PassbookError>
 // account is owned by the SPL Token program before trusting any field.
 
 /// SPL TokenAccount: mint pubkey at offset 0.
-pub fn token_account_mint(data: &[u8]) -> Result<[u8; 32], PassbookError> {
+pub fn token_account_mint(data: &[u8]) -> Result<[u8; 32], PositionError> {
     if data.len() < 72 {
-        return Err(PassbookError::InvalidAccountData);
+        return Err(PositionError::InvalidAccountData);
     }
     Ok(read_32(data, 0))
 }
 
 /// SPL TokenAccount: owner pubkey at offset 32.
-pub fn token_account_owner(data: &[u8]) -> Result<[u8; 32], PassbookError> {
+pub fn token_account_owner(data: &[u8]) -> Result<[u8; 32], PositionError> {
     if data.len() < 72 {
-        return Err(PassbookError::InvalidAccountData);
+        return Err(PositionError::InvalidAccountData);
     }
     Ok(read_32(data, 32))
 }
 
 /// SPL TokenAccount: amount (u64 LE) at offset 64.
-pub fn token_account_amount(data: &[u8]) -> Result<u64, PassbookError> {
+pub fn token_account_amount(data: &[u8]) -> Result<u64, PositionError> {
     if data.len() < 72 {
-        return Err(PassbookError::InvalidAccountData);
+        return Err(PositionError::InvalidAccountData);
     }
     Ok(read_u64(data, 64))
 }
 
-/// Verify an SPL Mint is a well-formed, un-minted passbook NFT mint:
+/// Verify an SPL Mint is a well-formed, un-minted position NFT mint:
 /// initialized, 0 decimals, 0 supply, mint authority == `expected_authority`,
-/// and NO freeze authority (a freezable passbook could be griefed).
-pub fn verify_passbook_mint(data: &[u8], expected_authority: &[u8; 32]) -> Result<(), PassbookError> {
+/// and NO freeze authority (a freezable position could be griefed).
+pub fn verify_position_mint(data: &[u8], expected_authority: &[u8; 32]) -> Result<(), PositionError> {
     if data.len() < 82 {
-        return Err(PassbookError::InvalidPassbookMint);
+        return Err(PositionError::InvalidPositionMint);
     }
     let authority_tag = u32::from_le_bytes(data[0..4].try_into().unwrap());
     let supply = read_u64(data, 36);
@@ -180,7 +180,7 @@ pub fn verify_passbook_mint(data: &[u8], expected_authority: &[u8; 32]) -> Resul
         || &read_32(data, 4) != expected_authority
         || freeze_tag != 0
     {
-        return Err(PassbookError::InvalidPassbookMint);
+        return Err(PositionError::InvalidPositionMint);
     }
     Ok(())
 }
@@ -227,33 +227,33 @@ mod tests {
             .unwrap();
         assert_eq!(
             init_launch_buffer(&mut buf, 1, &[0; 32], &[0; 32], &[0; 32], &[0; 32], &[0; 32], 0, 0),
-            Err(PassbookError::AccountAlreadyInitialized)
+            Err(PositionError::AccountAlreadyInitialized)
         );
     }
 
     #[test]
-    fn passbook_mint_checks() {
+    fn position_mint_checks() {
         let auth = [7u8; 32];
         let mut mint = vec![0u8; 82];
         mint[0..4].copy_from_slice(&1u32.to_le_bytes()); // authority = Some
         mint[4..36].copy_from_slice(&auth);
         mint[45] = 1; // initialized
-        assert!(verify_passbook_mint(&mint, &auth).is_ok());
+        assert!(verify_position_mint(&mint, &auth).is_ok());
 
         // Non-zero supply refused.
         let mut bad = mint.clone();
         bad[36] = 1;
-        assert!(verify_passbook_mint(&bad, &auth).is_err());
+        assert!(verify_position_mint(&bad, &auth).is_err());
         // Wrong authority refused.
-        assert!(verify_passbook_mint(&mint, &[8u8; 32]).is_err());
+        assert!(verify_position_mint(&mint, &[8u8; 32]).is_err());
         // Freeze authority refused.
         let mut frozen = mint.clone();
         frozen[46..50].copy_from_slice(&1u32.to_le_bytes());
-        assert!(verify_passbook_mint(&frozen, &auth).is_err());
+        assert!(verify_position_mint(&frozen, &auth).is_err());
         // Non-zero decimals refused.
         let mut dec = mint.clone();
         dec[44] = 6;
-        assert!(verify_passbook_mint(&dec, &auth).is_err());
+        assert!(verify_position_mint(&dec, &auth).is_err());
     }
 
     #[test]

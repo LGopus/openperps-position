@@ -1,5 +1,5 @@
 //! CPI layer: byte-exact encoders for the OpenPerps instructions this program
-//! proxies, plus the SPL Token / System calls the passbook lifecycle needs.
+//! proxies, plus the SPL Token / System calls the position lifecycle needs.
 //!
 //! SECURITY INVARIANT: no handler ever forwards caller-supplied instruction
 //! BYTES into a CPI. Every payload is (re-)encoded here from typed fields, so
@@ -48,7 +48,7 @@ pub fn system_transfer(from: &AccountInfo, to: &AccountInfo, lamports: u64) -> P
 // ---------- SPL Token (v1) ----------
 
 /// `Token::MintTo(1)` signed by the mint authority PDA. Mints the single
-/// passbook unit to the holder.
+/// position unit to the holder.
 pub fn token_mint_to_one(
     mint: &AccountInfo,
     destination: &AccountInfo,
@@ -72,7 +72,7 @@ pub fn token_mint_to_one(
 }
 
 /// `Token::SetAuthority(MintTokens -> None)` signed by the current authority
-/// PDA. Freezes the passbook supply at exactly 1 forever.
+/// PDA. Freezes the position supply at exactly 1 forever.
 pub fn token_revoke_mint_authority(
     mint: &AccountInfo,
     authority: &AccountInfo,
@@ -93,7 +93,7 @@ pub fn token_revoke_mint_authority(
 }
 
 /// `Token::Burn(1)` with the holder (an outer-tx signer) as authority. The
-/// passbook is destroyed in the same transaction that pays the holder out.
+/// position is destroyed in the same transaction that pays the holder out.
 pub fn token_burn_one(
     account: &AccountInfo,
     mint: &AccountInfo,

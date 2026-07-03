@@ -23,20 +23,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "openperps-position"
+version = "0.1.0"
+dependencies = [
+ "openperps-program",
+ "pinocchio",
+]
+
+[[package]]
 name = "openperps-program"
 version = "0.1.0"
 source = "git+https://github.com/itsbenjiidunn/openperps-oss.git?rev=1a44fcbf27c6fe6d9eedd6f9da3bfd98cc794951#1a44fcbf27c6fe6d9eedd6f9da3bfd98cc794951"
 dependencies = [
  "bytemuck",
  "percolator",
- "pinocchio",
-]
-
-[[package]]
-name = "passbook-program"
-version = "0.1.0"
-dependencies = [
- "openperps-program",
  "pinocchio",
 ]
 

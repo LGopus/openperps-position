@@ -1,39 +1,39 @@
-/// PDA derivations for the Passbook program. Two seeds run the whole system:
+/// PDA derivations for the Position program. Two seeds run the whole system:
 /// `[b"launch", market]` (the launch state AND the OpenPerps market authority)
-/// and `[b"passbook", nft_mint]` (a position owner). Everything else derives
+/// and `[b"position", nft_mint]` (a position owner). Everything else derives
 /// from the OpenPerps program via @opp-oss/sdk.
 
 import { PublicKey } from "@solana/web3.js";
 
 export const LAUNCH_SEED = new TextEncoder().encode("launch");
-export const PASSBOOK_SEED = new TextEncoder().encode("passbook");
+export const POSITION_SEED = new TextEncoder().encode("position");
 
 /** SPL Token program (v1). */
 export const TOKEN_PROGRAM_ID = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 /** SPL Associated Token Account program. */
 export const ATA_PROGRAM_ID = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
-/** SPL Mint account size (for creating the passbook NFT mint). */
+/** SPL Mint account size (for creating the position NFT mint). */
 export const MINT_SIZE = 82;
 
 /** The per-market launch PDA: the launch record AND the market authority. */
 export function launchPda(
-  passbookProgram: PublicKey,
+  positionProgram: PublicKey,
   market: PublicKey,
 ): [PublicKey, number] {
   return PublicKey.findProgramAddressSync(
     [LAUNCH_SEED, market.toBuffer()],
-    passbookProgram,
+    positionProgram,
   );
 }
 
-/** A position owner PDA, keyed solely by its passbook NFT mint. */
-export function passbookPda(
-  passbookProgram: PublicKey,
+/** A position owner PDA, keyed solely by its position NFT mint. */
+export function positionPda(
+  positionProgram: PublicKey,
   nftMint: PublicKey,
 ): [PublicKey, number] {
   return PublicKey.findProgramAddressSync(
-    [PASSBOOK_SEED, nftMint.toBuffer()],
-    passbookProgram,
+    [POSITION_SEED, nftMint.toBuffer()],
+    positionProgram,
   );
 }
 

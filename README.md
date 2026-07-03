@@ -1,6 +1,6 @@
 <div align="center">
 
-# OPP Passbook
+# OpenPerps Position
 
 **Bearer-instrument perpetual positions and vesting-backed launch liquidity on Solana.**
 
@@ -12,7 +12,7 @@ and every deployment is verifiable from chain data alone.
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
 [![Program: Pinocchio](https://img.shields.io/badge/program-pinocchio-9cf.svg)](./program)
 [![Engine: Percolator v16](https://img.shields.io/badge/engine-percolator%20v16-2ee6c2.svg)](https://github.com/itsbenjiidunn/openperps-oss)
-[![SDK: TypeScript](https://img.shields.io/badge/sdk-%40opp--oss%2Fpassbook-3178c6.svg)](./sdk)
+[![SDK: TypeScript](https://img.shields.io/badge/sdk-%40opp--oss%2Fposition-3178c6.svg)](./sdk)
 
 </div>
 
@@ -20,10 +20,10 @@ and every deployment is verifiable from chain data alone.
 
 ## Overview
 
-Passbook restructures who holds the keys in a perp-market deployment. It adds
+OpenPerps Position restructures who holds the keys in a perp-market deployment. It adds
 no market logic of its own: margining, funding, and liquidation stay in the
 formally verified [Percolator](https://github.com/itsbenjiidunn/openperps-oss/tree/main/crates/engine)
-engine, account handling stays in the OpenPerps wrapper. Passbook replaces
+engine, account handling stays in the OpenPerps wrapper. This wrapper replaces
 every privileged keypair with a PDA and fixes the rules those PDAs follow:
 
 - **Market authority is a PDA.** A launched market is administered by
@@ -39,7 +39,7 @@ every privileged keypair with a PDA and fixes the rules those PDAs follow:
   single instruction gated by an immutable slot recorded at initialization
   (`0` disables it permanently).
 - **Positions are bearer instruments.** Each position is owned by a
-  `[b"passbook", nft_mint]` PDA whose sole access credential is a 1-of-1 SPL
+  `[b"position", nft_mint]` PDA whose sole access credential is a 1-of-1 SPL
   NFT. The holder of the NFT controls the position: transfer the NFT and the
   position transfers with it. Burning it triggers atomic close-out:
   flatten, settle, and pay principal plus PnL to the holder in one
@@ -63,9 +63,9 @@ Two structural failures recur in token launches:
    through a hosted interface. When the interface disappears, unsophisticated
    holders lose their practical ability to exit.
 
-Passbook addresses both at the protocol layer:
+OpenPerps Position addresses both at the protocol layer:
 
-| Property | Conventional deployment | Passbook deployment |
+| Property | Conventional deployment | OpenPerps Position deployment |
 |---|---|---|
 | Market authority | deployer keypair | program PDA, no key material |
 | Liquidity funding | deployer transfers at will | vesting escrow, permissionless sweep, single auditable path |
@@ -90,14 +90,14 @@ Passbook addresses both at the protocol layer:
                               v
 +-----------------------------------------------------------------+
 |  OpenPerps market            authority = [b"launch", market]     |
-|  counterparty liquidity      (Passbook PDA, no key exists)       |
+|  counterparty liquidity      (Position PDA, no key exists)       |
 |  (upstream "House" account)                                      |
 +-----------------------------------------------------------------+
                               ^
-                              |  OpenPassbook / ClosePassbook (CPI)
+                              |  OpenPosition / ClosePosition (CPI)
                               |
                  +------------------------+
-                 |  position PDA          |   [b"passbook", nft_mint]
+                 |  position PDA          |   [b"position", nft_mint]
                  |  owns the portfolio    |
                  +------------------------+
                               ^
@@ -108,8 +108,8 @@ Passbook addresses both at the protocol layer:
 
 Two seed families drive the whole system. `[b"launch", market]` is
 simultaneously the launch record and the OpenPerps market authority.
-`[b"passbook", nft_mint]` owns each position's engine portfolio. Positions
-are stateless on the Passbook side: no registry, no per-position account;
+`[b"position", nft_mint]` owns each position's engine portfolio. Positions
+are stateless on the wrapper side: no registry, no per-position account;
 `(nft_mint, market)` re-derives everything.
 
 ### Launch lifecycle
@@ -134,7 +134,7 @@ are stateless on the Passbook side: no registry, no per-position account;
 ### Position lifecycle
 
 ```
-OpenPassbook                              ClosePassbook (burn to redeem)
+OpenPosition                              ClosePosition (burn to redeem)
 ------------                              ------------------------------
 verify the fresh 1-of-1 mint              verify: signer holds the NFT
 mint the NFT to the holder                flatten via PlaceOrder (CPI)
@@ -157,7 +157,7 @@ leaving a partial state. A position that was liquidated closes with
 | **Deployer** | pre-launch configuration through typed proxies; oracle relayer key selection; oracle graduation; reclaim after `reclaim_slot` | direct liquidity funding or withdrawal, shortening the reclaim schedule, touching positions, minting position NFTs, freezing any account |
 | **Holder** | open, transfer, and burn-to-redeem their own position | any launch-level or liquidity operation |
 | **Anyone** | `SweepToHouse`, full deployment audit | any value movement other than escrow to market liquidity |
-| **No one** | | signing as the market authority outside this instruction set; re-minting a passbook; altering launch parameters |
+| **No one** | | signing as the market authority outside this instruction set; re-minting a position; altering launch parameters |
 
 Three implementation rules underpin the table:
 
@@ -177,12 +177,12 @@ Three implementation rules underpin the table:
 ## Verification
 
 ```ts
-import { auditDeployment, verifyStream } from "@opp-oss/passbook";
+import { auditDeployment, verifyStream } from "@opp-oss/position";
 
-const report = await auditDeployment({ connection, passbookProgram, openperpsProgram, market });
+const report = await auditDeployment({ connection, positionProgram, openperpsProgram, market });
 // report.checks:
 //   programsExecutable   both programs exist and are executable
-//   passbookFrozen       passbook program is immutable (upgrade authority burned)
+//   positionFrozen       position program is immutable (upgrade authority burned)
 //   openperpsFrozen      OpenPerps program is immutable
 //   launchRecord         binds this program, market, and the canonical escrow
 //   seedCommitted        reclaim_slot == 0: liquidity committed permanently
@@ -194,7 +194,7 @@ const stream = await verifyStream({ connection, streamId, expectedRecipient: lau
 // rights over the vesting schedule. Surface it; let users price it.
 ```
 
-Passbook is distributed as a stack, not operated as a service. Any team can
+OpenPerps Position is distributed as a stack, not operated as a service. Any team can
 deploy it, and no deployment asks to be trusted: integrators render the audit,
 and the audit either holds or it does not.
 
@@ -202,14 +202,14 @@ and the audit either holds or it does not.
 
 ```ts
 import {
-  buildPassbookLaunch, fetchLaunchRents, randomMarketGroupId,
-  buildOpenPassbook, fetchOpenRents, buildClosePassbook, SIDE_LONG,
-} from "@opp-oss/passbook";
+  buildPositionLaunch, fetchLaunchRents, randomMarketGroupId,
+  buildOpenPosition, fetchOpenRents, buildClosePosition, SIDE_LONG,
+} from "@opp-oss/position";
 
 // 1) Deploy a market whose authority is a PDA from genesis.
 const rents = await fetchLaunchRents(connection, 1);
-const launch = buildPassbookLaunch({
-  passbookProgram, openperpsProgram,
+const launch = buildPositionLaunch({
+  positionProgram, openperpsProgram,
   creator: wallet.publicKey,
   market: marketKeypair.publicKey,
   mint: tokenMint,
@@ -224,8 +224,8 @@ const launch = buildPassbookLaunch({
 // then point the vesting stream at launch.launch; sweeps are permissionless.
 
 // 2) Open a position; the NFT is the position.
-const open = buildOpenPassbook({
-  passbookProgram, openperpsProgram,
+const open = buildOpenPosition({
+  positionProgram, openperpsProgram,
   launch: launch.launch, market, mint: tokenMint,
   nftMint: nftKeypair.publicKey,
   holder: wallet.publicKey, holderToken,
@@ -236,8 +236,8 @@ const open = buildOpenPassbook({
 });
 
 // 3) Burn to redeem, from any client, indefinitely.
-const close = buildClosePassbook({
-  passbookProgram, openperpsProgram,
+const close = buildClosePosition({
+  positionProgram, openperpsProgram,
   launch: launch.launch, market, mint: tokenMint,
   nftMint, holder: wallet.publicKey, holderToken, createHolderToken: true,
   side: 1 - SIDE_LONG, assetIndex: 0,
@@ -254,9 +254,9 @@ program/   on-chain program (Rust, Pinocchio, no_std)
            instruction.rs  12 instructions, offset-exact unpack
            opcpi.rs        typed re-encoders for every proxied upstream ix
            processor.rs    handlers: guards first, CPIs second
-sdk/       @opp-oss/passbook (TypeScript)
-           launch.ts       buildPassbookLaunch + rent helpers
-           passbook.ts     buildOpenPassbook / buildClosePassbook
+sdk/       @opp-oss/position (TypeScript)
+           launch.ts       buildPositionLaunch + rent helpers
+           position.ts     buildOpenPosition / buildClosePosition
            streamflow.ts   verifyStream (optional peer, lazy import)
            audit.ts        auditDeployment trust report
 docs/      architecture and design notes
@@ -277,7 +277,7 @@ Version 0.1.0.
 Built on [Percolator](https://github.com/itsbenjiidunn/openperps-oss/tree/main/crates/engine)
 by [@toly](https://x.com/aeyakovenko), through
 [OpenPerps OSS](https://github.com/itsbenjiidunn/openperps-oss), pinned to a
-reviewed revision. Passbook adds no market logic on top of them; it only
+reviewed revision. This wrapper adds no market logic on top of them; it only
 determines key ownership.
 
 ## License

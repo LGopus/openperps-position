@@ -1,4 +1,4 @@
-/// Instruction builders for the Passbook program. Byte layouts and account
+/// Instruction builders for the Position program. Byte layouts and account
 /// orders mirror `program/src/instruction.rs` exactly; the Rust unit tests pin
 /// the same layouts against the upstream OpenPerps decoder.
 
@@ -17,8 +17,8 @@ export enum Tag {
   ProxySetDexPool = 7,
   SweepToHouse = 8,
   ReclaimHouse = 9,
-  OpenPassbook = 10,
-  ClosePassbook = 11,
+  OpenPosition = 10,
+  ClosePosition = 11,
 }
 
 function writeU32LE(buf: Uint8Array, offset: number, value: number): void {
@@ -156,7 +156,7 @@ export function encodeReclaimHouse(amount: bigint): Buffer {
   return Buffer.from(d);
 }
 
-export function encodeOpenPassbook(args: {
+export function encodeOpenPosition(args: {
   side: number;
   assetIndex: number;
   sizeQ: bigint;
@@ -167,7 +167,7 @@ export function encodeOpenPassbook(args: {
   portfolioBump: number;
 }): Buffer {
   const d = new Uint8Array(1 + 1 + 4 + 16 + 8 + 8 + 16 + 1 + 1);
-  d[0] = Tag.OpenPassbook;
+  d[0] = Tag.OpenPosition;
   d[1] = args.side;
   writeU32LE(d, 2, args.assetIndex);
   writeU128LE(d, 6, args.sizeQ);
@@ -179,7 +179,7 @@ export function encodeOpenPassbook(args: {
   return Buffer.from(d);
 }
 
-export function encodeClosePassbook(args: {
+export function encodeClosePosition(args: {
   side: number;
   assetIndex: number;
   sizeQ: bigint;
@@ -189,7 +189,7 @@ export function encodeClosePassbook(args: {
   positionBump: number;
 }): Buffer {
   const d = new Uint8Array(1 + 1 + 4 + 16 + 8 + 8 + 16 + 1);
-  d[0] = Tag.ClosePassbook;
+  d[0] = Tag.ClosePosition;
   d[1] = args.side;
   writeU32LE(d, 2, args.assetIndex);
   writeU128LE(d, 6, args.sizeQ);
@@ -203,7 +203,7 @@ export function encodeClosePassbook(args: {
 // ---------- TransactionInstruction builders ----------
 
 export function initLaunchIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   mint: PublicKey;
@@ -215,7 +215,7 @@ export function initLaunchIx(args: {
   escrowBump: number;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
@@ -229,7 +229,7 @@ export function initLaunchIx(args: {
 }
 
 export function proxyInitMarketIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   market: PublicKey;
@@ -241,7 +241,7 @@ export function proxyInitMarketIx(args: {
   riskTier: number;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: false },
       { pubkey: args.creator, isSigner: true, isWritable: false },
@@ -259,7 +259,7 @@ export function proxyInitMarketIx(args: {
 }
 
 export function proxyCreateVaultIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   market: PublicKey;
@@ -269,7 +269,7 @@ export function proxyCreateVaultIx(args: {
   fundLamports: bigint;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
@@ -285,7 +285,7 @@ export function proxyCreateVaultIx(args: {
 }
 
 export function proxyCreateHouseVaultIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   market: PublicKey;
@@ -295,7 +295,7 @@ export function proxyCreateHouseVaultIx(args: {
   fundLamports: bigint;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
@@ -309,7 +309,7 @@ export function proxyCreateHouseVaultIx(args: {
 }
 
 export function proxySetOracleAuthorityIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   oracleAuthorityPda: PublicKey;
@@ -320,7 +320,7 @@ export function proxySetOracleAuthorityIx(args: {
   fundLamports: bigint;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
@@ -334,7 +334,7 @@ export function proxySetOracleAuthorityIx(args: {
 }
 
 export function proxyActivateMarketIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   market: PublicKey;
@@ -343,7 +343,7 @@ export function proxyActivateMarketIx(args: {
   price: bigint;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: false },
       { pubkey: args.creator, isSigner: true, isWritable: false },
@@ -355,7 +355,7 @@ export function proxyActivateMarketIx(args: {
 }
 
 export function proxySetRiskConfigIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   riskConfigPda: PublicKey;
@@ -371,7 +371,7 @@ export function proxySetRiskConfigIx(args: {
   fundLamports: bigint;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
@@ -385,7 +385,7 @@ export function proxySetRiskConfigIx(args: {
 }
 
 export function proxySetDexPoolIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   dexPoolPda: PublicKey;
@@ -399,7 +399,7 @@ export function proxySetDexPoolIx(args: {
   fundLamports: bigint;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
       { pubkey: args.creator, isSigner: true, isWritable: true },
@@ -422,7 +422,7 @@ export function proxySetDexPoolIx(args: {
 /// PERMISSIONLESS: push everything the lock platform has streamed into the
 /// escrow onward into the House. Any signer can crank it.
 export function sweepToHouseIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   escrow: PublicKey;
   market: PublicKey;
@@ -431,7 +431,7 @@ export function sweepToHouseIx(args: {
   openperpsProgram: PublicKey;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: true },
       { pubkey: args.escrow, isSigner: false, isWritable: true },
@@ -446,7 +446,7 @@ export function sweepToHouseIx(args: {
 }
 
 export function reclaimHouseIx(args: {
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   launch: PublicKey;
   creator: PublicKey;
   market: PublicKey;
@@ -459,7 +459,7 @@ export function reclaimHouseIx(args: {
   amount: bigint;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: false },
       { pubkey: args.creator, isSigner: true, isWritable: false },
@@ -476,8 +476,8 @@ export function reclaimHouseIx(args: {
   });
 }
 
-export function openPassbookIx(args: {
-  passbookProgram: PublicKey;
+export function openPositionIx(args: {
+  positionProgram: PublicKey;
   launch: PublicKey;
   market: PublicKey;
   housePortfolio: PublicKey;
@@ -502,7 +502,7 @@ export function openPassbookIx(args: {
   portfolioBump: number;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: false },
       { pubkey: args.market, isSigner: false, isWritable: true },
@@ -521,12 +521,12 @@ export function openPassbookIx(args: {
       { pubkey: args.feeConfig, isSigner: false, isWritable: false },
       { pubkey: args.riskConfig, isSigner: false, isWritable: false },
     ],
-    data: encodeOpenPassbook(args),
+    data: encodeOpenPosition(args),
   });
 }
 
-export function closePassbookIx(args: {
-  passbookProgram: PublicKey;
+export function closePositionIx(args: {
+  positionProgram: PublicKey;
   launch: PublicKey;
   market: PublicKey;
   housePortfolio: PublicKey;
@@ -550,7 +550,7 @@ export function closePassbookIx(args: {
   positionBump: number;
 }): TransactionInstruction {
   return new TransactionInstruction({
-    programId: args.passbookProgram,
+    programId: args.positionProgram,
     keys: [
       { pubkey: args.launch, isSigner: false, isWritable: false },
       { pubkey: args.market, isSigner: false, isWritable: true },
@@ -568,6 +568,6 @@ export function closePassbookIx(args: {
       { pubkey: args.feeConfig, isSigner: false, isWritable: false },
       { pubkey: args.riskConfig, isSigner: false, isWritable: false },
     ],
-    data: encodeClosePassbook(args),
+    data: encodeClosePosition(args),
   });
 }

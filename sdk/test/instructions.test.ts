@@ -8,13 +8,13 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 import {
   Tag,
   encodeInitLaunch,
-  encodeOpenPassbook,
-  encodeClosePassbook,
+  encodeOpenPosition,
+  encodeClosePosition,
   encodeProxySetRiskConfig,
   encodeReclaimHouse,
   encodeSweepToHouse,
 } from "../src/instructions.js";
-import { launchPda, passbookPda, escrowAta } from "../src/pda.js";
+import { launchPda, positionPda, escrowAta } from "../src/pda.js";
 
 test("encodeInitLaunch layout", () => {
   const market = new Uint8Array(32).fill(7);
@@ -27,8 +27,8 @@ test("encodeInitLaunch layout", () => {
   assert.equal(d[42], 254);
 });
 
-test("encodeOpenPassbook layout", () => {
-  const d = encodeOpenPassbook({
+test("encodeOpenPosition layout", () => {
+  const d = encodeOpenPosition({
     side: 1,
     assetIndex: 3,
     sizeQ: 1_000_000n,
@@ -40,7 +40,7 @@ test("encodeOpenPassbook layout", () => {
   });
   assert.equal(d.length, 56);
   const dv = new DataView(d.buffer, d.byteOffset);
-  assert.equal(d[0], Tag.OpenPassbook);
+  assert.equal(d[0], Tag.OpenPosition);
   assert.equal(d[1], 1);
   assert.equal(dv.getUint32(2, true), 3);
   assert.equal(dv.getBigUint64(6, true), 1_000_000n);
@@ -52,8 +52,8 @@ test("encodeOpenPassbook layout", () => {
   assert.equal(d[55], 249);
 });
 
-test("encodeClosePassbook layout", () => {
-  const d = encodeClosePassbook({
+test("encodeClosePosition layout", () => {
+  const d = encodeClosePosition({
     side: 0,
     assetIndex: 0,
     sizeQ: 42n,
@@ -63,7 +63,7 @@ test("encodeClosePassbook layout", () => {
     positionBump: 248,
   });
   assert.equal(d.length, 55);
-  assert.equal(d[0], Tag.ClosePassbook);
+  assert.equal(d[0], Tag.ClosePosition);
   assert.equal(d[54], 248);
 });
 
@@ -109,7 +109,7 @@ test("PDA derivations are canonical and stable", () => {
   const [escrow] = escrowAta(launch, mint);
   assert.ok(!PublicKey.isOnCurve(escrow.toBytes()));
 
-  const [position] = passbookPda(program, mint);
+  const [position] = positionPda(program, mint);
   assert.ok(!PublicKey.isOnCurve(position.toBytes()));
   assert.ok(!position.equals(launch));
 });

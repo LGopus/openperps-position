@@ -1,6 +1,6 @@
 /// The trust report: "do not trust the deployer, verify the deployment".
 ///
-/// Passbook is a stack, not a hosted product; anyone can deploy it. This
+/// Position is a stack, not a hosted product; anyone can deploy it. This
 /// module lets ANY frontend, aggregator, or user grade a deployment from
 /// nothing but public chain data: are the programs frozen, is the launch
 /// record intact, how much has streamed into the House, can the creator ever
@@ -27,7 +27,7 @@ export interface UpgradeAuthorityInfo {
 export interface TrustReport {
   ok: boolean;
   checks: Record<string, AuditCheck>;
-  passbookProgram: UpgradeAuthorityInfo | null;
+  positionProgram: UpgradeAuthorityInfo | null;
   openperpsProgram: UpgradeAuthorityInfo | null;
   launch: {
     address: string;
@@ -65,7 +65,7 @@ async function programUpgradeAuthority(
 function parseLaunch(data: Uint8Array) {
   const dv = new DataView(data.buffer, data.byteOffset);
   const disc = new TextDecoder().decode(data.subarray(0, 8));
-  if (disc !== "OPPASSBK" || data[8] !== 1) return null;
+  if (disc !== "OPLAUNCH" || data[8] !== 1) return null;
   return {
     openperpsProgram: new PublicKey(data.subarray(16, 48)),
     market: new PublicKey(data.subarray(48, 80)),
@@ -80,17 +80,17 @@ function parseLaunch(data: Uint8Array) {
 
 export interface AuditInput {
   connection: Connection;
-  passbookProgram: PublicKey;
+  positionProgram: PublicKey;
   openperpsProgram: PublicKey;
   market: PublicKey;
 }
 
 export async function auditDeployment(input: AuditInput): Promise<TrustReport> {
-  const { connection, passbookProgram, openperpsProgram, market } = input;
+  const { connection, positionProgram, openperpsProgram, market } = input;
   const checks: Record<string, AuditCheck> = {};
 
   const [pbInfo, opInfo] = await Promise.all([
-    programUpgradeAuthority(connection, passbookProgram),
+    programUpgradeAuthority(connection, positionProgram),
     programUpgradeAuthority(connection, openperpsProgram),
   ]);
   checks.programsExecutable = {
@@ -100,11 +100,11 @@ export async function auditDeployment(input: AuditInput): Promise<TrustReport> {
         ? "both programs exist and are executable"
         : "a program account is missing or not executable",
   };
-  checks.passbookFrozen = {
+  checks.positionFrozen = {
     ok: pbInfo?.upgradeAuthority == null,
     detail: pbInfo?.upgradeAuthority
-      ? `passbook program is UPGRADEABLE by ${pbInfo.upgradeAuthority}: every guarantee below is revocable`
-      : "passbook program is immutable",
+      ? `position program is UPGRADEABLE by ${pbInfo.upgradeAuthority}: every guarantee below is revocable`
+      : "position program is immutable",
   };
   checks.openperpsFrozen = {
     ok: opInfo?.upgradeAuthority == null,
@@ -114,10 +114,10 @@ export async function auditDeployment(input: AuditInput): Promise<TrustReport> {
   };
 
   // The launch record.
-  const [launchAddr] = launchPda(passbookProgram, market);
+  const [launchAddr] = launchPda(positionProgram, market);
   const launchAcc = await connection.getAccountInfo(launchAddr);
   let launch: TrustReport["launch"] = null;
-  if (launchAcc && launchAcc.owner.equals(passbookProgram)) {
+  if (launchAcc && launchAcc.owner.equals(positionProgram)) {
     const parsed = parseLaunch(launchAcc.data);
     if (parsed) {
       const [expectedEscrow] = escrowAta(launchAddr, parsed.mint);
@@ -179,9 +179,9 @@ export async function auditDeployment(input: AuditInput): Promise<TrustReport> {
   };
   checks.houseLock = {
     ok: true,
-    detail: lockAcc ? "an upstream house-lock timelock also exists" : "no upstream house-lock (the passbook reclaim gate still applies)",
+    detail: lockAcc ? "an upstream house-lock timelock also exists" : "no upstream house-lock (the position reclaim gate still applies)",
   };
 
   const ok = Object.values(checks).every((c) => c.ok);
-  return { ok, checks, passbookProgram: pbInfo, openperpsProgram: opInfo, launch };
+  return { ok, checks, positionProgram: pbInfo, openperpsProgram: opInfo, launch };
 }

@@ -3,14 +3,14 @@
 //! - Launch lifecycle (creator-gated setup proxies + the permissionless sweep
 //!   + the slot-gated reclaim). The launch PDA is the OpenPerps market
 //!   authority, so these proxies are the COMPLETE list of authority powers
-//!   that exist for a passbook market. Anything not listed here cannot happen.
-//! - Passbook positions: open (mint the 1-of-1 NFT, deposit, place the order)
+//!   that exist for a position market. Anything not listed here cannot happen.
+//! - Position positions: open (mint the 1-of-1 NFT, deposit, place the order)
 //!   and burn-to-close (flatten, settle, withdraw to the holder, burn).
 //!
 //! Every payload is a fixed little-endian layout, unpacked with the same
 //! offset-exact style as the upstream OpenPerps program.
 
-use crate::error::PassbookError;
+use crate::error::PositionError;
 
 pub mod tag {
     pub const INIT_LAUNCH: u8 = 0;
@@ -23,12 +23,12 @@ pub mod tag {
     pub const PROXY_SET_DEX_POOL: u8 = 7;
     pub const SWEEP_TO_HOUSE: u8 = 8;
     pub const RECLAIM_HOUSE: u8 = 9;
-    pub const OPEN_PASSBOOK: u8 = 10;
-    pub const CLOSE_PASSBOOK: u8 = 11;
+    pub const OPEN_POSITION: u8 = 10;
+    pub const CLOSE_POSITION: u8 = 11;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PassbookInstruction {
+pub enum PositionInstruction {
     /// Record a launch: bind (OpenPerps program, market, mint, escrow,
     /// creator, reclaim policy) into the `[LAUNCH_SEED, market]` PDA and
     /// create that account. The escrow must be the launch PDA's associated
@@ -156,7 +156,7 @@ pub enum PassbookInstruction {
     /// OpenPerps `FundHouseVault` (launch PDA signs as market authority).
     /// Anyone can crank; the lock platform streams into the escrow and any
     /// keeper, the creator, or a stranger pushes it onward. Tokens never take
-    /// any other path into the House of a passbook market.
+    /// any other path into the House of a position market.
     ///
     /// Accounts:
     ///   0. `[writable]`         launch PDA
@@ -185,7 +185,7 @@ pub enum PassbookInstruction {
     ///   8. `[]`                 house lock PDA `[HOUSE_LOCK_SEED, market]`
     ///   9. `[]`                 the OpenPerps program
     ReclaimHouse { amount: u128 },
-    /// Open a position as a bearer passbook: verify the fresh 1-of-1 NFT
+    /// Open a position as a bearer position: verify the fresh 1-of-1 NFT
     /// mint, mint it to the holder, fix the supply, create the PDA-owned
     /// portfolio, deposit the collateral, place the order. After this
     /// instruction the NFT is the position; the wallet that holds it holds
@@ -197,9 +197,9 @@ pub enum PassbookInstruction {
     ///   2. `[writable]`         house portfolio PDA
     ///   3. `[writable]`         portfolio PDA of OpenPerps
     ///                            `[PORTFOLIO_SEED, position PDA, market]`
-    ///   4. `[writable]`         position PDA `[PASSBOOK_SEED, nft_mint]`
+    ///   4. `[writable]`         position PDA `[POSITION_SEED, nft_mint]`
     ///                            (pre-funded with the portfolio rent)
-    ///   5. `[writable]`         passbook NFT mint (fresh, authority = position PDA)
+    ///   5. `[writable]`         position NFT mint (fresh, authority = position PDA)
     ///   6. `[signer, writable]` holder
     ///   7. `[writable]`         holder's NFT token account
     ///   8. `[writable]`         position collateral token account
@@ -211,7 +211,7 @@ pub enum PassbookInstruction {
     ///  13. `[]`                 house-cap PDA
     ///  14. `[]`                 fee-config PDA
     ///  15. `[]`                 risk-config PDA
-    OpenPassbook {
+    OpenPosition {
         side: u8,
         asset_index: u32,
         size_q: u128,
@@ -221,10 +221,10 @@ pub enum PassbookInstruction {
         position_bump: u8,
         portfolio_bump: u8,
     },
-    /// Burn-to-close: prove passbook holdership, flatten the position (engine
+    /// Burn-to-close: prove position holdership, flatten the position (engine
     /// enforces the flatten is real: `Withdraw` refuses while any leg is
     /// open), settle PnL, pay principal plus PnL out to the holder, burn the
-    /// passbook. Works with nothing but this program and the OpenPerps
+    /// position. Works with nothing but this program and the OpenPerps
     /// deployment: no website, keeper, or creator required.
     ///
     /// `size_q == 0` skips the flatten (already flat, e.g. liquidated);
@@ -235,8 +235,8 @@ pub enum PassbookInstruction {
     ///   1. `[writable]`         market account
     ///   2. `[writable]`         house portfolio PDA
     ///   3. `[writable]`         portfolio PDA
-    ///   4. `[]`                 position PDA `[PASSBOOK_SEED, nft_mint]`
-    ///   5. `[writable]`         passbook NFT mint
+    ///   4. `[]`                 position PDA `[POSITION_SEED, nft_mint]`
+    ///   5. `[writable]`         position NFT mint
     ///   6. `[signer]`           holder
     ///   7. `[writable]`         holder's NFT token account (burned from)
     ///   8. `[writable]`         vault token account
@@ -246,7 +246,7 @@ pub enum PassbookInstruction {
     ///  12. `[]`                 house-cap PDA
     ///  13. `[]`                 fee-config PDA
     ///  14. `[]`                 risk-config PDA
-    ClosePassbook {
+    ClosePosition {
         side: u8,
         asset_index: u32,
         size_q: u128,
@@ -257,44 +257,44 @@ pub enum PassbookInstruction {
     },
 }
 
-fn read_u32(data: &[u8], offset: usize) -> Result<u32, PassbookError> {
+fn read_u32(data: &[u8], offset: usize) -> Result<u32, PositionError> {
     data.get(offset..offset + 4)
         .and_then(|s| s.try_into().ok())
         .map(u32::from_le_bytes)
-        .ok_or(PassbookError::InvalidInstructionData)
+        .ok_or(PositionError::InvalidInstructionData)
 }
 
-fn read_u64(data: &[u8], offset: usize) -> Result<u64, PassbookError> {
+fn read_u64(data: &[u8], offset: usize) -> Result<u64, PositionError> {
     data.get(offset..offset + 8)
         .and_then(|s| s.try_into().ok())
         .map(u64::from_le_bytes)
-        .ok_or(PassbookError::InvalidInstructionData)
+        .ok_or(PositionError::InvalidInstructionData)
 }
 
-fn read_u128(data: &[u8], offset: usize) -> Result<u128, PassbookError> {
+fn read_u128(data: &[u8], offset: usize) -> Result<u128, PositionError> {
     data.get(offset..offset + 16)
         .and_then(|s| s.try_into().ok())
         .map(u128::from_le_bytes)
-        .ok_or(PassbookError::InvalidInstructionData)
+        .ok_or(PositionError::InvalidInstructionData)
 }
 
-fn read_u8(data: &[u8], offset: usize) -> Result<u8, PassbookError> {
+fn read_u8(data: &[u8], offset: usize) -> Result<u8, PositionError> {
     data.get(offset)
         .copied()
-        .ok_or(PassbookError::InvalidInstructionData)
+        .ok_or(PositionError::InvalidInstructionData)
 }
 
-fn read_pubkey(data: &[u8], offset: usize) -> Result<[u8; 32], PassbookError> {
+fn read_pubkey(data: &[u8], offset: usize) -> Result<[u8; 32], PositionError> {
     data.get(offset..offset + 32)
         .and_then(|s| s.try_into().ok())
-        .ok_or(PassbookError::InvalidInstructionData)
+        .ok_or(PositionError::InvalidInstructionData)
 }
 
-impl PassbookInstruction {
-    pub fn unpack(data: &[u8]) -> Result<Self, PassbookError> {
+impl PositionInstruction {
+    pub fn unpack(data: &[u8]) -> Result<Self, PositionError> {
         let (&tag, rest) = data
             .split_first()
-            .ok_or(PassbookError::InvalidInstruction)?;
+            .ok_or(PositionError::InvalidInstruction)?;
         match tag {
             tag::INIT_LAUNCH => Ok(Self::InitLaunch {
                 market: read_pubkey(rest, 0)?,
@@ -346,7 +346,7 @@ impl PassbookInstruction {
             tag::RECLAIM_HOUSE => Ok(Self::ReclaimHouse {
                 amount: read_u128(rest, 0)?,
             }),
-            tag::OPEN_PASSBOOK => Ok(Self::OpenPassbook {
+            tag::OPEN_POSITION => Ok(Self::OpenPosition {
                 side: read_u8(rest, 0)?,
                 asset_index: read_u32(rest, 1)?,
                 size_q: read_u128(rest, 5)?,
@@ -356,7 +356,7 @@ impl PassbookInstruction {
                 position_bump: read_u8(rest, 53)?,
                 portfolio_bump: read_u8(rest, 54)?,
             }),
-            tag::CLOSE_PASSBOOK => Ok(Self::ClosePassbook {
+            tag::CLOSE_POSITION => Ok(Self::ClosePosition {
                 side: read_u8(rest, 0)?,
                 asset_index: read_u32(rest, 1)?,
                 size_q: read_u128(rest, 5)?,
@@ -365,7 +365,7 @@ impl PassbookInstruction {
                 withdraw_amount: read_u128(rest, 37)?,
                 position_bump: read_u8(rest, 53)?,
             }),
-            _ => Err(PassbookError::InvalidInstruction),
+            _ => Err(PositionError::InvalidInstruction),
         }
     }
 }
@@ -382,8 +382,8 @@ mod tests {
         data.push(255);
         data.push(254);
         assert_eq!(
-            PassbookInstruction::unpack(&data).unwrap(),
-            PassbookInstruction::InitLaunch {
+            PositionInstruction::unpack(&data).unwrap(),
+            PositionInstruction::InitLaunch {
                 market: [7u8; 32],
                 reclaim_slot: 9_999,
                 launch_bump: 255,
@@ -393,8 +393,8 @@ mod tests {
     }
 
     #[test]
-    fn unpack_open_passbook() {
-        let mut data = vec![tag::OPEN_PASSBOOK, 1];
+    fn unpack_open_position() {
+        let mut data = vec![tag::OPEN_POSITION, 1];
         data.extend_from_slice(&3u32.to_le_bytes());
         data.extend_from_slice(&1_000_000u128.to_le_bytes());
         data.extend_from_slice(&123u64.to_le_bytes());
@@ -403,8 +403,8 @@ mod tests {
         data.push(250);
         data.push(249);
         assert_eq!(
-            PassbookInstruction::unpack(&data).unwrap(),
-            PassbookInstruction::OpenPassbook {
+            PositionInstruction::unpack(&data).unwrap(),
+            PositionInstruction::OpenPosition {
                 side: 1,
                 asset_index: 3,
                 size_q: 1_000_000,
@@ -418,8 +418,8 @@ mod tests {
     }
 
     #[test]
-    fn unpack_close_passbook() {
-        let mut data = vec![tag::CLOSE_PASSBOOK, 0];
+    fn unpack_close_position() {
+        let mut data = vec![tag::CLOSE_POSITION, 0];
         data.extend_from_slice(&0u32.to_le_bytes());
         data.extend_from_slice(&42u128.to_le_bytes());
         data.extend_from_slice(&100u64.to_le_bytes());
@@ -427,8 +427,8 @@ mod tests {
         data.extend_from_slice(&55u128.to_le_bytes());
         data.push(248);
         assert_eq!(
-            PassbookInstruction::unpack(&data).unwrap(),
-            PassbookInstruction::ClosePassbook {
+            PositionInstruction::unpack(&data).unwrap(),
+            PositionInstruction::ClosePosition {
                 side: 0,
                 asset_index: 0,
                 size_q: 42,
@@ -442,10 +442,10 @@ mod tests {
 
     #[test]
     fn truncated_payloads_rejected() {
-        assert!(PassbookInstruction::unpack(&[]).is_err());
-        assert!(PassbookInstruction::unpack(&[tag::INIT_LAUNCH, 1, 2]).is_err());
-        assert!(PassbookInstruction::unpack(&[tag::RECLAIM_HOUSE]).is_err());
-        assert!(PassbookInstruction::unpack(&[99]).is_err());
+        assert!(PositionInstruction::unpack(&[]).is_err());
+        assert!(PositionInstruction::unpack(&[tag::INIT_LAUNCH, 1, 2]).is_err());
+        assert!(PositionInstruction::unpack(&[tag::RECLAIM_HOUSE]).is_err());
+        assert!(PositionInstruction::unpack(&[99]).is_err());
     }
 
     /// The proxy payloads must stay byte-compatible with the upstream
