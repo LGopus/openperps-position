@@ -207,6 +207,22 @@ export async function auditDeployment(input: AuditInput): Promise<TrustReport> {
     detail: lockAcc ? "an upstream house-lock timelock also exists" : "no upstream house-lock (the position reclaim gate still applies)",
   };
 
+  // The aggregate a frontend can render as one badge: nothing about this
+  // market is revocable by anyone. All layers must hold at once: both
+  // programs immutable, the liquidity seed committed forever, and the mark
+  // sourced from a verifiable pool rather than a relayer key.
+  checks.fullyRenounced = {
+    ok:
+      pbInfo !== null &&
+      pbInfo.upgradeAuthority == null &&
+      opInfo !== null &&
+      opInfo.upgradeAuthority == null &&
+      checks.seedCommitted?.ok === true &&
+      checks.oracleGraduated?.ok === true,
+    detail:
+      "programs immutable + seed committed forever + verifiable oracle: no revocable power exists over this market",
+  };
+
   const ok = Object.values(checks).every((c) => c.ok);
   return { ok, checks, positionProgram: pbInfo, openperpsProgram: opInfo, launch };
 }
