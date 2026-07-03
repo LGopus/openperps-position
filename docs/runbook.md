@@ -4,30 +4,6 @@ How to stand a deployment up, and how to make its guarantees irreversible.
 The order matters: every step below reduces what the deployer can do, and the
 trust report (`opp-position audit`) turns green as each one lands.
 
-## The two deployment models
-
-Both are first-class; they answer different needs and coexist.
-
-**Model A, the canonical shared deployment.** One instance, deployed once,
-that every builder and user creates markets on (the programs are multi-market
-with no global admin surface, so sharing costs nothing). Its upgrade
-authority is handed to a widely trusted custodian through the consented
-ceremony below (for this stack the natural candidate is Percolator's author),
-with a pre-announced burn as the fallback. This is the Schelling point:
-one address everyone integrates, one authority everyone can see.
-
-**Model B, the sovereign deployment.** A builder who wants zero dependence on
-anyone deploys their own instance with `scripts/deploy-sovereign.sh`, which
-deploys and **burns the upgrade authority in the same run** and refuses to
-succeed otherwise. The instance is born ownerless: nobody, including its own
-deployer, can ever upgrade or close it. Verified live on devnet: instance
-`5BdcHdS2WLxbWCXPgc39JX76H7djGcXFMPiWUdk5f8ta` (Authority: none) passed the
-full end-to-end suite, open through burn-to-close with payout, AFTER the burn.
-
-The audit's `fullyRenounced` check aggregates what either model must
-eventually reach for a market to be beyond anyone's power: both programs
-immutable, the liquidity seed committed forever, and a verifiable oracle.
-
 ## 1. Build and deploy
 
 ```

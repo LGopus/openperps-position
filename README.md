@@ -263,18 +263,6 @@ const close = buildClosePosition({
 });
 ```
 
-## Deployment models
-
-Two first-class ways to run this, described operationally in
-[docs/runbook.md](./docs/runbook.md): a **canonical shared deployment**
-(one instance for everyone; multi-market, no global admin; upgrade authority
-handed to a trusted custodian through a consented, on-chain ceremony with a
-pre-announced burn fallback) and a **sovereign deployment**
-(`scripts/deploy-sovereign.sh`: any builder deploys their own instance and
-the script burns the upgrade authority in the same run, so the instance is
-born ownerless). The `fullyRenounced` audit check renders either end state as
-a single badge.
-
 ## The lifeboat CLI
 
 Exits must not depend on anyone's infrastructure, so the SDK ships a CLI that
