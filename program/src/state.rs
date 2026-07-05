@@ -242,9 +242,17 @@ pub fn verify_position_mint(
                 close_authority_ok = true;
             }
             EXT_METADATA_POINTER => {
-                // authority (32) + metadata_address (32); the pointer must aim
-                // at the mint itself so wallets read the embedded metadata.
-                if ext_len != 64 || &read_32(data, body + 32) != mint_key {
+                // authority (32) + metadata_address (32); the pointer must aim at the mint
+                // itself so wallets read the embedded metadata, AND its update authority must
+                // be the position PDA (or None) — else the mint creator keeps the right to
+                // re-aim the pointer at spoofed metadata after the position opens (R20-1).
+                if ext_len != 64 {
+                    return Err(PositionError::InvalidPositionMint);
+                }
+                let pointer_authority = read_32(data, body);
+                if &read_32(data, body + 32) != mint_key
+                    || (&pointer_authority != expected_authority && pointer_authority != [0u8; 32])
+                {
                     return Err(PositionError::InvalidPositionMint);
                 }
                 metadata_pointer_ok = true;
@@ -368,6 +376,17 @@ mod tests {
         let mut wrong_ptr = mint.clone();
         wrong_ptr[238..270].copy_from_slice(&[8u8; 32]);
         assert!(verify_position_mint(&wrong_ptr, &mint_key, &auth).is_err());
+        // R20-1: a MetadataPointer whose UPDATE authority (bytes 206..238) is an attacker
+        // key is refused — the mint creator must not keep the right to re-aim the pointer at
+        // spoofed metadata after the position opens. (t22_mint's baseline `mint` has a zero /
+        // None pointer authority, already accepted at the top of this test.)
+        let mut attacker_ptr_auth = mint.clone();
+        attacker_ptr_auth[206..238].copy_from_slice(&[0xABu8; 32]);
+        assert!(verify_position_mint(&attacker_ptr_auth, &mint_key, &auth).is_err());
+        // The position PDA (expected_authority) as the pointer authority is accepted.
+        let mut program_ptr_auth = mint.clone();
+        program_ptr_auth[206..238].copy_from_slice(&auth);
+        assert!(verify_position_mint(&program_ptr_auth, &mint_key, &auth).is_ok());
         // A non-whitelisted extension (PermanentDelegate = 12) refused.
         let mut delegated = t22_mint(&auth, &mint_key);
         delegated.extend_from_slice(&12u16.to_le_bytes());
